@@ -1,649 +1,469 @@
-// The 3D island: sea, sky, tiles, pieces, camera, dice and tap handling.
+// The board: sea, painted tiles, pieces, camera, dice and tap handling, on a 2D canvas.
 // It draws whatever game state it is given and reports taps; it knows no rules.
+// World units match board.js: a hex has a circumradius of 1.
 
-import * as THREE from '../vendor/three/three.module.min.js';
 import { HEXES, VERTS, EDGES, edgeOutward, pips, isRed } from '../board.js';
-import * as M from './models.js';
 import { RES_ICON, RES_COLOR } from './icons.js';
 
-const Y = M.TILE_TOP;
 const TAU = Math.PI * 2;
-const PITCH = 0.92;                  // camera elevation, radians from the horizon
+const SQ3 = Math.sqrt(3);
+const SPRITE = 190;                       // pixels per world unit in cached tile art
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t) => 1 - (1 - t) ** 3;
 const backOut = (t) => 1 + 2.7 * (t - 1) ** 3 + 1.7 * (t - 1) ** 2;
 
-const canvasTex = (w, h, draw) => {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-};
+const ART = { forest: 'wood', hills: 'brick', pasture: 'sheep', fields: 'wheat', mountains: 'ore', desert: 'desert' };
+const FALLBACK = { forest: '#2f6b35', hills: '#b9603a', pasture: '#86b944', fields: '#dca93a', mountains: '#727b89', desert: '#d9b871' };
 
+function loadImage(src) {
+  return new Promise((done) => {
+    const img = new Image();
+    img.onload = () => done(img);
+    img.onerror = () => done(null);
+    img.src = src;
+  });
+}
+
+const artImages = {};
 const iconImages = {};
-const iconsReady = Promise.all(Object.entries(RES_ICON).map(([k, s]) => new Promise((done) => {
-  const img = new Image();
-  img.onload = img.onerror = () => done();
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.replace('<svg ', '<svg width="128" height="128" '))}`;
-  iconImages[k] = img;
-})));
+const artReady = Promise.all([
+  ...Object.entries(ART).map(async ([t, f]) => { artImages[t] = await loadImage(`art/${f}.jpg`); }),
+  ...Object.entries(RES_ICON).map(async ([k, s]) => {
+    iconImages[k] = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.replace('<svg ', '<svg width="128" height="128" '))}`);
+  }),
+]);
 
-function tokenTexture(num) {
-  return canvasTex(256, 256, (x) => {
-    const grd = x.createRadialGradient(104, 92, 20, 128, 128, 128);
-    grd.addColorStop(0, '#fffaea'); grd.addColorStop(1, '#ecd8ab');
-    x.fillStyle = grd;
-    x.beginPath(); x.arc(128, 128, 126, 0, TAU); x.fill();
-    x.strokeStyle = '#a9844a'; x.lineWidth = 8;
-    x.beginPath(); x.arc(128, 128, 118, 0, TAU); x.stroke();
+/** A pointy-top hexagon path, matching the corner layout in board.js. */
+function hexPath(c, x, y, r) {
+  c.moveTo(x, y - r);
+  c.lineTo(x + (SQ3 / 2) * r, y - r / 2);
+  c.lineTo(x + (SQ3 / 2) * r, y + r / 2);
+  c.lineTo(x, y + r);
+  c.lineTo(x - (SQ3 / 2) * r, y + r / 2);
+  c.lineTo(x - (SQ3 / 2) * r, y - r / 2);
+  c.closePath();
+}
+
+function sprite(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w); c.height = Math.ceil(h);
+  draw(c.getContext('2d'), c.width, c.height);
+  return c;
+}
+
+// ---------------------------------------------------------------- cached art
+const tileCache = new Map();
+function tileSprite(terrain) {
+  let s = tileCache.get(terrain);
+  if (s) return s;
+  const R = SPRITE;
+  s = sprite(SQ3 * R, 2 * R, (c, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    c.save();
+    c.beginPath(); hexPath(c, cx, cy, R * 0.965); c.clip();
+    const img = artImages[terrain];
+    if (img) c.drawImage(img, 0, 0, w, h);
+    else if (terrain === 'unknown') {
+      const g = c.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#d5e3ee'); g.addColorStop(1, '#8fa7bd');
+      c.fillStyle = g; c.fillRect(0, 0, w, h);
+      for (const [dx, dy, r] of [[-0.35, -0.25, 0.3], [0.3, -0.35, 0.26], [0.05, 0, 0.42], [-0.4, 0.3, 0.28], [0.42, 0.22, 0.3], [0, 0.5, 0.26]]) {
+        const x = cx + dx * R, y = cy + dy * R;
+        const cloud = c.createRadialGradient(x, y - r * R * 0.4, 0, x, y, r * R);
+        cloud.addColorStop(0, 'rgba(255,255,255,0.98)'); cloud.addColorStop(1, 'rgba(232,241,250,0.55)');
+        c.fillStyle = cloud; c.beginPath(); c.arc(x, y, r * R, 0, TAU); c.fill();
+      }
+      c.fillStyle = 'rgba(70,96,122,0.75)';
+      c.font = `800 ${R * 0.55}px Georgia, serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('?', cx, cy);
+    } else { c.fillStyle = FALLBACK[terrain] || '#888'; c.fillRect(0, 0, w, h); }
+    // Light from the top left, so each tile reads as a raised piece.
+    const sheen = c.createLinearGradient(0, 0, w, h);
+    sheen.addColorStop(0, 'rgba(255,250,225,0.16)');
+    sheen.addColorStop(0.45, 'rgba(255,255,255,0)');
+    sheen.addColorStop(1, 'rgba(10,20,40,0.24)');
+    c.fillStyle = sheen; c.fillRect(0, 0, w, h);
+    c.restore();
+    c.lineJoin = 'round';
+    c.beginPath(); hexPath(c, cx, cy, R * 0.95);
+    c.strokeStyle = 'rgba(43,28,12,0.55)'; c.lineWidth = R * 0.03; c.stroke();
+    c.beginPath(); hexPath(c, cx, cy, R * 0.97);
+    c.strokeStyle = 'rgba(255,238,195,0.9)'; c.lineWidth = R * 0.022; c.stroke();
+  });
+  tileCache.set(terrain, s);
+  return s;
+}
+
+const tokenCache = new Map();
+function tokenSprite(num) {
+  let s = tokenCache.get(num);
+  if (s) return s;
+  s = sprite(200, 210, (c) => {
+    c.fillStyle = 'rgba(10,14,24,0.4)';
+    c.beginPath(); c.arc(100, 110, 94, 0, TAU); c.fill();
+    const g = c.createRadialGradient(76, 62, 10, 100, 100, 100);
+    g.addColorStop(0, '#fffaec'); g.addColorStop(1, '#e8d2a0');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(100, 100, 94, 0, TAU); c.fill();
+    c.strokeStyle = '#a5803f'; c.lineWidth = 6;
+    c.beginPath(); c.arc(100, 100, 87, 0, TAU); c.stroke();
     const hot = isRed(num);
-    x.fillStyle = hot ? '#c22a1c' : '#2c2418';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    x.font = `800 ${hot ? 140 : 128}px Georgia, "Times New Roman", serif`;
-    x.fillText(String(num), 128, 112);
+    c.fillStyle = hot ? '#c22a1c' : '#2c2418';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.font = `800 ${hot ? 106 : 98}px Georgia, "Times New Roman", serif`;
+    c.fillText(String(num), 100, 88);
     const n = pips(num);
-    for (let i = 0; i < n; i++) {
-      x.beginPath(); x.arc(128 + (i - (n - 1) / 2) * 27, 198, 10, 0, TAU); x.fill();
-    }
+    for (let i = 0; i < n; i++) { c.beginPath(); c.arc(100 + (i - (n - 1) / 2) * 21, 152, 8, 0, TAU); c.fill(); }
   });
+  tokenCache.set(num, s);
+  return s;
 }
 
-function portTexture(kind) {
-  return canvasTex(256, 256, (x) => {
-    x.fillStyle = 'rgba(9,28,48,0.92)';
-    x.beginPath(); x.arc(128, 128, 120, 0, TAU); x.fill();
-    x.lineWidth = 12; x.strokeStyle = RES_COLOR[kind];
-    x.beginPath(); x.arc(128, 128, 118, 0, TAU); x.stroke();
-    x.fillStyle = '#fff';
-    x.textAlign = 'center';
-    x.textBaseline = 'middle';
-    if (kind === 'any') {
-      x.font = '800 100px system-ui, sans-serif';
-      x.fillText('3:1', 128, 134);
-    } else {
-      const img = iconImages[kind];
-      if (img?.width) x.drawImage(img, 58, 26, 140, 140);
-      x.font = '800 62px system-ui, sans-serif';
-      x.fillText('2:1', 128, 200);
-    }
-  });
+// ---------------------------------------------------------------- pieces
+// Each is drawn around (0, 0) in world units.
+function shade(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (v) => Math.max(0, Math.min(255, Math.round(k < 1 ? v * k : v + (255 - v) * (k - 1))));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
-// ---------------------------------------------------------------- sea
-const WATER_VERT = `
-  uniform float uTime;
-  varying vec3 vWorld;
-  void main() {
-    vec4 w = modelMatrix * vec4(position, 1.0);
-    w.y += sin(w.x * 1.3 + uTime * 0.9) * 0.018 + sin(w.z * 1.7 - uTime * 1.1) * 0.016;
-    vWorld = w.xyz;
-    gl_Position = projectionMatrix * viewMatrix * w;
-  }`;
-const WATER_FRAG = `
-  precision highp float;
-  uniform float uTime;
-  uniform vec2 uHex[64];
-  uniform int uCount;
-  varying vec3 vWorld;
+function trace(c, pts) {
+  c.beginPath();
+  pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+  c.closePath();
+}
 
-  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-  float noise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-               mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+function poly(c, pts, fill) {
+  trace(c, pts);
+  c.fillStyle = fill;
+  c.fill();
+}
+
+/** A dark edge and a pale rim, so a piece reads against any terrain. */
+function rimmed(c, pts) {
+  c.lineJoin = 'round';
+  trace(c, pts);
+  c.strokeStyle = '#1b1408'; c.lineWidth = 0.11; c.stroke();
+  c.strokeStyle = '#fffaf0'; c.lineWidth = 0.062; c.stroke();
+}
+
+function groundShadow(c, w, y) {
+  c.fillStyle = 'rgba(8,12,22,0.42)';
+  c.beginPath(); c.ellipse(0.04, y, w, w * 0.34, 0, 0, TAU); c.fill();
+}
+
+function drawSettlement(c, color) {
+  const outline = [[-0.19, 0.16], [-0.19, -0.04], [0, -0.23], [0.19, -0.04], [0.19, 0.16]];
+  groundShadow(c, 0.25, 0.17);
+  rimmed(c, outline);
+  poly(c, outline, shade(color, 1));
+  poly(c, [[-0.19, -0.04], [0, -0.23], [0.19, -0.04]], shade(color, 0.68));
+  c.fillStyle = 'rgba(40,22,8,0.75)'; c.fillRect(-0.035, 0.05, 0.07, 0.11);
+  c.fillStyle = '#ffe9a3'; c.fillRect(-0.145, 0.015, 0.06, 0.055); c.fillRect(0.085, 0.015, 0.06, 0.055);
+}
+
+function drawCity(c, color) {
+  const outline = [[-0.27, 0.19], [-0.27, -0.14], [-0.14, -0.31], [-0.01, -0.14], [-0.01, -0.04], [0.14, -0.16], [0.29, -0.04], [0.29, 0.19]];
+  groundShadow(c, 0.34, 0.2);
+  rimmed(c, outline);
+  poly(c, outline, shade(color, 1));
+  poly(c, [[-0.27, -0.14], [-0.14, -0.31], [-0.01, -0.14]], shade(color, 0.66));
+  poly(c, [[-0.01, -0.04], [0.14, -0.16], [0.29, -0.04]], shade(color, 0.66));
+  c.fillStyle = '#ffe9a3';
+  for (const [x, y] of [[-0.17, -0.09], [-0.17, 0.02], [0.05, 0.02], [0.18, 0.02]]) c.fillRect(x, y, 0.055, 0.06);
+  c.fillStyle = 'rgba(40,22,8,0.75)'; c.fillRect(-0.17, 0.11, 0.07, 0.08);
+}
+
+function drawRoad(c, color, angle) {
+  c.rotate(angle);
+  c.lineCap = 'round';
+  const line = (style, width, dy = 0) => {
+    c.strokeStyle = style; c.lineWidth = width;
+    c.beginPath(); c.moveTo(-0.31, dy); c.lineTo(0.31, dy); c.stroke();
+  };
+  line('rgba(8,12,22,0.35)', 0.19, 0.05);
+  line('#1b1408', 0.19);
+  line('#fffaf0', 0.152);
+  line(shade(color, 1), 0.108);
+  line(shade(color, 1.35), 0.028, -0.022);
+}
+
+function drawRobber(c) {
+  groundShadow(c, 0.22, 0.24);
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(-0.19, 0.24);
+  c.quadraticCurveTo(-0.17, -0.06, -0.09, -0.12);
+  c.quadraticCurveTo(-0.15, -0.34, 0, -0.38);
+  c.quadraticCurveTo(0.15, -0.34, 0.09, -0.12);
+  c.quadraticCurveTo(0.17, -0.06, 0.19, 0.24);
+  c.closePath();
+  c.strokeStyle = '#fff4dc'; c.lineWidth = 0.06; c.stroke();
+  const g = c.createLinearGradient(-0.2, -0.3, 0.2, 0.25);
+  g.addColorStop(0, '#4a4763'); g.addColorStop(1, '#14131f');
+  c.fillStyle = g; c.fill();
+  c.fillStyle = '#08070d';
+  c.beginPath(); c.ellipse(0, -0.2, 0.07, 0.085, 0, 0, TAU); c.fill();
+  c.fillStyle = '#ff6a45';
+  for (const x of [-0.028, 0.028]) { c.beginPath(); c.arc(x, -0.21, 0.016, 0, TAU); c.fill(); }
+}
+
+const PIPS = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
+function drawDie(c, size, value) {
+  const h = size / 2;
+  c.fillStyle = 'rgba(5,12,24,0.35)';
+  c.beginPath(); c.roundRect(-h + 3, -h + 8, size, size, size * 0.2); c.fill();
+  const g = c.createLinearGradient(-h, -h, h, h);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#e6d9b8');
+  c.fillStyle = g;
+  c.beginPath(); c.roundRect(-h, -h, size, size, size * 0.2); c.fill();
+  c.strokeStyle = '#b99a5c'; c.lineWidth = 2; c.stroke();
+  c.fillStyle = value === 1 ? '#c22a1c' : '#1d2433';
+  for (const [x, y] of PIPS[value]) {
+    c.beginPath(); c.arc((x - 1) * size * 0.27, (y - 1) * size * 0.27, size * (value === 1 ? 0.13 : 0.092), 0, TAU); c.fill();
   }
+}
 
-  void main() {
-    vec2 p = vWorld.xz;
-    float d = 100.0;
-    for (int i = 0; i < 64; i++) {
-      if (i >= uCount) break;
-      d = min(d, length(p - uHex[i]));
-    }
-    float shore = d - 1.02;
-    vec3 deep = vec3(0.015, 0.16, 0.30);
-    vec3 mid = vec3(0.02, 0.34, 0.50);
-    vec3 shallow = vec3(0.16, 0.66, 0.68);
-    vec3 col = mix(shallow, mid, smoothstep(0.0, 0.85, shore));
-    col = mix(col, deep, smoothstep(0.7, 4.5, shore));
-
-    float a = noise(p * 1.7 + vec2(uTime * 0.16, uTime * 0.11));
-    float b = noise(p * 2.9 - vec2(uTime * 0.13, -uTime * 0.19));
-    float ripple = abs(a - b);
-    col += vec3(0.10, 0.16, 0.17) * smoothstep(0.07, 0.0, ripple) * 0.3;
-    col *= 0.92 + 0.16 * noise(p * 0.45 + uTime * 0.04);
-
-    // Surf rolling in to the beach.
-    float wob = noise(p * 4.0 + uTime * 0.35) * 0.09;
-    float foam = smoothstep(0.17, 0.03, shore + wob - 0.04);
-    float ring = smoothstep(0.05, 0.0, abs(shore + wob - 0.27 - 0.1 * sin(uTime * 0.9)));
-    col = mix(col, vec3(0.93, 0.98, 1.0), clamp(foam * 0.9 + ring * 0.35, 0.0, 1.0));
-
-    // Sun glints.
-    float g = noise(p * 11.0 + uTime * 0.9) * noise(p * 13.0 - uTime * 0.7);
-    col += vec3(1.0, 0.92, 0.7) * smoothstep(0.7, 0.92, g) * 0.4;
-
-    col = mix(col, vec3(0.03, 0.10, 0.20), smoothstep(9.0, 26.0, length(p)));
-    gl_FragColor = vec4(col, 1.0);
-    #include <colorspace_fragment>
-  }`;
-
-export class Board3D {
+export class Board {
   constructor(canvas) {
     this.canvas = canvas;
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.08;
-
-    const scene = this.scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0a2038');
-
-    this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 300);
-    scene.add(new THREE.HemisphereLight('#dcefff', '#6a5a46', 1.35));
-    const sun = this.sun = new THREE.DirectionalLight('#ffe7bd', 2.3);
-    sun.position.set(-7, 11, 5);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
-    scene.add(sun, sun.target);
-    const rim = new THREE.DirectionalLight('#7fb6ff', 0.6);
-    rim.position.set(8, 4, -8);
-    scene.add(rim);
-
-    this.water = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 160, 150, 150),
-      new THREE.ShaderMaterial({
-        vertexShader: WATER_VERT,
-        fragmentShader: WATER_FRAG,
-        uniforms: {
-          uTime: { value: 0 },
-          uCount: { value: 0 },
-          uHex: { value: Array.from({ length: 64 }, () => new THREE.Vector2()) },
-        },
-      }),
-    );
-    this.water.rotation.x = -Math.PI / 2;
-    this.water.position.y = 0.035;
-    scene.add(this.water);
-
-    this.island = new THREE.Group();
-    this.pieces = new THREE.Group();
-    this.marks = new THREE.Group();
-    this.fx = new THREE.Group();
-    scene.add(this.island, this.pieces, this.marks, this.fx);
-
-    this.view = { target: new THREE.Vector3(), yaw: 0, zoom: 1, dist: 20, pitch: PITCH };
-    this.fitDist = 20;
+    this.ctx = canvas.getContext('2d');
+    this.view = { x: 0, y: 0, zoom: 1 };
+    this.fitScale = 40;
     this.insets = { top: 0, bottom: 0, left: 0, right: 0 };
     this.tweens = [];
-    this.animated = [];
-    this.numberDiscs = new Map();
-    this.pieceMap = new Map();
+    this.tiles = [];
+    this.ports = [];
+    this.pieces = new Map();
+    this.puffs = [];
+    this.flashes = [];
+    this.targets = [];
+    this.ghost = null;
+    this.robber = null;
+    this.dice = null;
+    this.bounds = null;
     this.boardKey = '';
-    this.marksKey = '';
     this.onTap = null;
-    this.spinning = false;
-    this.clock = new THREE.Clock();
+    this.spinning = false;                // behind the menus the island drifts gently
     this.time = 0;
-
+    this.last = performance.now();
     this.bindInput();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
-    r.setAnimationLoop(() => this.frame());
+    const loop = (now) => { this.frame(now); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
   }
 
-  // ------------------------------------------------------------ building the island
+  // ------------------------------------------------------------ the island
   async setBoard(board, game) {
-    await iconsReady;
+    await artReady;
     const fogKey = game?.fog ? game.discovered.join('.') : '';
     const key = `${board.seed}|${board.mode}|${board.layout}|${fogKey}`;
     if (key === this.boardKey) return false;
     const fresh = this.boardKey.split('|').slice(0, 3).join('|') !== key.split('|').slice(0, 3).join('|');
     this.boardKey = key;
-
-    this.disposeGroup(this.island);
-    this.animated = [];
-    this.numberDiscs.clear();
     const seen = game?.fog ? new Set(game.discovered) : null;
 
-    const sand = M.mat('#e9d29a');
-    const beachGeo = new THREE.CylinderGeometry(1.1, 1.24, 0.14, 6);
-    const tileGeo = new THREE.CylinderGeometry(0.975, 0.985, Y - 0.06, 6);
-    const lipGeo = new THREE.CylinderGeometry(0.93, 0.975, 0.06, 6);
-
-    for (const t of board.tiles) {
+    this.tiles = board.tiles.map((t) => {
       const h = HEXES[t.i];
       const terrain = seen && !seen.has(t.i) ? 'unknown' : t.terrain;
-      const look = M.TERRAIN_LOOK[terrain];
-      const cell = new THREE.Group();
-      cell.position.set(h.x, 0, h.y);
+      return { i: t.i, x: h.x, y: h.y, terrain, num: terrain === 'unknown' ? null : t.num, appear: 1, pop: 0 };
+    });
+    this.ports = board.ports.map((p) => {
+      const e = EDGES[p.edge], out = edgeOutward(p.edge);
+      return { kind: p.kind, x: e.x + out.x * 0.78, y: e.y + out.y * 0.78, a: VERTS[p.a], b: VERTS[p.b] };
+    });
 
-      const beach = new THREE.Mesh(beachGeo, sand);
-      beach.position.y = 0.035;
-      const soil = new THREE.Mesh(tileGeo, M.mat(look.side));
-      soil.position.y = (Y - 0.06) / 2;
-      const lip = new THREE.Mesh(lipGeo, M.mat(look.top, { roughness: 0.95 }));
-      lip.position.y = Y - 0.03;
-      for (const m of [beach, soil, lip]) { m.receiveShadow = true; m.castShadow = true; cell.add(m); }
-
-      const props = M.terrainProps(terrain, board.seed + t.i * 7919);
-      props.group.position.y = Y;
-      cell.add(props.group);
-      this.animated.push(...props.animated);
-
-      if (t.num && terrain !== 'unknown') {
-        const disc = new THREE.Group();
-        const rimMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.09, 40), M.mat('#b9945a', { flatShading: false }));
-        rimMesh.castShadow = true;
-        const face = new THREE.Mesh(new THREE.CircleGeometry(0.34, 40), new THREE.MeshBasicMaterial({ map: tokenTexture(t.num), toneMapped: false }));
-        face.rotation.x = -Math.PI / 2;
-        face.position.y = 0.047;
-        disc.add(rimMesh, face);
-        disc.position.y = Y + 0.06;
-        cell.add(disc);
-        this.numberDiscs.set(t.i, { disc, face });
-      }
-
-      this.island.add(cell);
-      if (fresh) {
-        // The island rises out of the sea, tile by tile from the middle outward.
-        const delay = Math.hypot(h.x, h.y) * 0.09 + (t.i % 3) * 0.03;
-        cell.position.y = -1.3;
-        this.tween(0.75, (k) => { cell.position.y = -1.3 * (1 - backOut(k)); }, null, delay);
-      }
-    }
-
-    for (const p of board.ports) this.addPort(p);
-
-    const u = this.water.material.uniforms;
-    u.uCount.value = Math.min(64, HEXES.length);
-    for (let i = 0; i < u.uCount.value; i++) u.uHex.value[i].set(HEXES[i].x, HEXES[i].y);
-
-    const xs = VERTS.map((v) => v.x), zs = VERTS.map((v) => v.y);
-    this.bounds = {
-      minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-    };
-    const half = Math.max(this.bounds.maxX - this.bounds.minX, this.bounds.maxZ - this.bounds.minZ) / 2 + 2;
-    Object.assign(this.sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 1, far: 40 });
-    this.sun.shadow.camera.updateProjectionMatrix();
+    const xs = VERTS.map((v) => v.x), ys = VERTS.map((v) => v.y);
+    this.bounds = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 
     if (fresh) {
-      this.disposeGroup(this.pieces);
-      this.pieceMap.clear();
-      this.marksKey = '';
-      this.disposeGroup(this.marks);
+      this.pieces.clear();
+      this.robber = null;
+      this.targets = [];
+      this.ghost = null;
       this.recenter(true);
+      for (const t of this.tiles) {
+        t.appear = 0;
+        this.tween(0.55, (k) => { t.appear = k; }, null, Math.hypot(t.x, t.y) * 0.08);
+      }
     }
     return true;
-  }
-
-  addPort(p) {
-    const e = EDGES[p.edge];
-    const out = edgeOutward(p.edge);
-    const px = e.x + out.x * 0.92, pz = e.y + out.y * 0.92;
-
-    // Two plank piers from the harbour's two corners.
-    for (const vi of [p.a, p.b]) {
-      const v = VERTS[vi];
-      const dx = px - out.x * 0.28 - v.x, dz = pz - out.y * 0.28 - v.y;
-      const len = Math.hypot(dx, dz);
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(len, 0.045, 0.085), M.mat('#9a6a3c'));
-      pier.position.set(v.x + dx / 2, 0.11, v.y + dz / 2);
-      pier.rotation.y = -Math.atan2(dz, dx);
-      pier.castShadow = true;
-      this.island.add(pier);
-    }
-
-    const ship = M.boat(RES_COLOR[p.kind]);
-    ship.position.set(px + out.x * 0.12, 0.03, pz + out.y * 0.12);
-    ship.rotation.y = -Math.atan2(out.y, out.x) + Math.PI / 2;
-    ship.userData.bob = { phase: p.edge };
-    this.island.add(ship);
-    this.animated.push(ship);
-
-    const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: portTexture(p.kind), depthTest: false, toneMapped: false }));
-    badge.position.set(px, 0.78, pz);
-    badge.scale.setScalar(0.56);
-    badge.renderOrder = 4;
-    this.island.add(badge);
   }
 
   // ------------------------------------------------------------ game state
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
     const want = new Map();
-    for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, `${b.t}${colorOf(b.p)}`);
-    for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, `r${colorOf(p)}`);
+    for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, { kind: b.t === 'c' ? 'city' : 'house', color: colorOf(b.p) });
+    for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, { kind: 'road', color: colorOf(p) });
 
-    for (const [k, piece] of this.pieceMap) {
-      if (want.get(k) !== piece.sig) {
-        this.pieces.remove(piece.obj);
-        this.pieceMap.delete(k);
-      }
+    for (const [k, piece] of this.pieces) {
+      const next = want.get(k);
+      if (!next || next.kind !== piece.kind || next.color !== piece.color) this.pieces.delete(k);
     }
-    for (const [k, sig] of want) {
-      if (this.pieceMap.has(k)) continue;
+    for (const [k, p] of want) {
+      if (this.pieces.has(k)) continue;
       const i = Number(k.slice(1));
-      const color = sig.slice(1);
-      let obj;
-      if (k[0] === 'e') {
-        const e = EDGES[i], a = VERTS[e.a], b = VERTS[e.b];
-        obj = M.road(color, 0.7);
-        obj.position.set(e.x, Y + 0.02, e.y);
-        obj.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      } else {
-        const v = VERTS[i];
-        obj = sig[0] === 'c' ? M.city(color) : M.settlement(color);
-        obj.position.set(v.x, Y + 0.02, v.y);
+      const piece = { ...p, lift: 0, squash: 0, ...this.place(p.kind, i) };
+      this.pieces.set(k, piece);
+      if (animate) {
+        piece.lift = 1;
+        this.tween(0.45, (t) => { piece.lift = 1 - t * t; }, () => {
+          this.puff(piece.x, piece.y + 0.12);
+          this.tween(0.25, (t) => { piece.squash = Math.sin(t * Math.PI) * 0.2; });
+        });
       }
-      this.pieces.add(obj);
-      this.pieceMap.set(k, { obj, sig });
-      if (animate) this.dropIn(obj);
     }
 
-    // The robber.
     if (game.robber >= 0 && HEXES[game.robber]) {
       const h = HEXES[game.robber];
-      const to = new THREE.Vector3(h.x, Y, h.y + 0.56);
-      if (!this.robber || !this.pieces.children.includes(this.robber)) {
-        this.robber = M.robber();
-        this.robber.scale.setScalar(1.15);
-        this.robber.position.copy(to);
-        this.pieces.add(this.robber);
-        this.robberHex = game.robber;
-      } else if (this.robberHex !== game.robber) {
-        this.robberHex = game.robber;
-        const from = this.robber.position.clone();
-        this.tween(0.85, (k) => {
-          this.robber.position.lerpVectors(from, to, ease(k));
-          this.robber.position.y = Y + Math.sin(k * Math.PI) * 1.6;
-          this.robber.rotation.y = ease(k) * TAU;
-        }, () => this.puff(to, '#3b3550', 12));
+      const to = { x: h.x, y: h.y - 0.22 };
+      if (!this.robber) this.robber = { ...to, hex: game.robber, lift: 0 };
+      else if (this.robber.hex !== game.robber) {
+        const from = { x: this.robber.x, y: this.robber.y };
+        const r = this.robber;
+        r.hex = game.robber;
+        this.tween(0.75, (k) => {
+          r.x = from.x + (to.x - from.x) * ease(k);
+          r.y = from.y + (to.y - from.y) * ease(k);
+          r.lift = Math.sin(k * Math.PI);
+        }, () => this.puff(to.x, to.y + 0.22));
       }
-      for (const [i, n] of this.numberDiscs) n.face.material.color.set(i === game.robber ? '#8d8792' : '#ffffff');
-    }
+    } else this.robber = null;
   }
 
-  dropIn(obj) {
-    const y = obj.position.y;
-    const s = obj.scale.x;
-    obj.position.y = y + 1.8;
-    this.tween(0.55, (k) => {
-      obj.position.y = y + 1.8 * (1 - k * k);
-    }, () => {
-      this.puff(new THREE.Vector3(obj.position.x, y, obj.position.z), '#f3e6c4', 10);
-      this.tween(0.25, (k) => {
-        const q = Math.sin(k * Math.PI) * 0.22;
-        obj.scale.set(s * (1 + q), s * (1 - q), s * (1 + q));
-      });
-    });
+  place(kind, id) {
+    if (kind === 'road') {
+      const e = EDGES[id], a = VERTS[e.a], b = VERTS[e.b];
+      return { x: e.x, y: e.y, angle: Math.atan2(b.y - a.y, b.x - a.x) };
+    }
+    return { x: VERTS[id].x, y: VERTS[id].y };
   }
 
-  puff(pos, color, n = 10) {
-    const m = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
-    const g = new THREE.IcosahedronGeometry(0.06, 0);
-    const bits = [];
-    for (let i = 0; i < n; i++) {
-      const b = new THREE.Mesh(g, m);
-      b.position.copy(pos);
-      this.fx.add(b);
-      const a = (i / n) * TAU;
-      bits.push({ b, dx: Math.cos(a) * (0.3 + Math.random() * 0.25), dz: Math.sin(a) * (0.3 + Math.random() * 0.25) });
-    }
-    this.tween(0.6, (k) => {
-      for (const { b, dx, dz } of bits) {
-        b.position.set(pos.x + dx * easeOut(k), pos.y + 0.05 + Math.sin(k * Math.PI) * 0.18, pos.z + dz * easeOut(k));
-        b.scale.setScalar(1 - k * 0.7);
-      }
-      m.opacity = 1 - k;
-    }, () => { for (const { b } of bits) this.fx.remove(b); g.dispose(); m.dispose(); });
-  }
+  puff(x, y) { this.puffs.push({ x, y, t: 0 }); }
 
   /** Flash and lift the tiles that just paid out. */
   pulseHexes(list) {
     for (const i of list) {
-      const n = this.numberDiscs.get(i);
-      const h = HEXES[i];
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.82, 0.96, 6, 1, Math.PI / 6),
-        new THREE.MeshBasicMaterial({ color: '#ffe27a', transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
-      );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(h.x, Y + 0.03, h.y);
-      this.fx.add(ring);
+      const t = this.tiles[i];
+      if (!t) continue;
+      const flash = { t, k: 0 };
+      this.flashes.push(flash);
       this.tween(1.5, (k) => {
-        ring.material.opacity = Math.abs(Math.sin(k * Math.PI * 3)) * (1 - k * 0.5);
-        if (n) {
-          const up = Math.sin(Math.min(1, k * 2) * Math.PI);
-          n.disc.position.y = Y + 0.06 + up * 0.35;
-          n.disc.scale.setScalar(1 + up * 0.3);
-        }
-      }, () => { this.fx.remove(ring); ring.geometry.dispose(); ring.material.dispose(); });
+        flash.k = k;
+        t.pop = Math.sin(Math.min(1, k * 2) * Math.PI);
+      }, () => { this.flashes.splice(this.flashes.indexOf(flash), 1); });
     }
   }
 
-  // ------------------------------------------------------------ highlights
   /** h = { verts, edges, hexes, cities }; `ghost` = { kind, id, color } previews a choice. */
   setHighlights(h, color, ghost = null) {
-    const key = JSON.stringify([h, color, ghost]);
-    if (key === this.marksKey) return;
-    this.marksKey = key;
-    this.disposeGroup(this.marks);
-    this.targets = [];
-    const glow = () => new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.9, depthTest: false, toneMapped: false });
-    const add = (obj, kind, id, x, z) => {
-      obj.renderOrder = 3;
-      this.marks.add(obj);
-      this.targets.push({ kind, id, x, z, obj });
-    };
     const picked = (kind, id) => ghost && ghost.kind === kind && ghost.id === id;
+    this.targets = [];
+    const add = (kind, id, x, y, extra) => this.targets.push({ kind, id, x, y, hidden: picked(kind, id), ...extra });
+    for (const id of h.edges || []) add('edge', id, EDGES[id].x, EDGES[id].y, { angle: this.place('road', id).angle });
+    for (const id of h.verts || []) add('vert', id, VERTS[id].x, VERTS[id].y);
+    for (const id of h.cities || []) add('city', id, VERTS[id].x, VERTS[id].y);
+    for (const id of h.hexes || []) add('hex', id, HEXES[id].x, HEXES[id].y);
 
-    for (const id of h.edges || []) {
-      const e = EDGES[id], a = VERTS[e.a], b = VERTS[e.b];
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.085), glow());
-      bar.position.set(e.x, Y + 0.09, e.y);
-      bar.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      bar.visible = !picked('edge', id);
-      add(bar, 'edge', id, e.x, e.y);
+    this.ghost = null;
+    if (!ghost) return;
+    if (ghost.kind === 'hex') this.ghost = { kind: 'robber', x: HEXES[ghost.id].x, y: HEXES[ghost.id].y - 0.22 };
+    else {
+      const kind = ghost.kind === 'edge' ? 'road' : ghost.kind === 'city' ? 'city' : 'house';
+      this.ghost = { kind, color: ghost.color, ...this.place(kind, ghost.id) };
     }
-    for (const id of h.verts || []) {
-      const v = VERTS[id];
-      const dot = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.155, 24), glow());
-      dot.rotation.x = -Math.PI / 2;
-      dot.position.set(v.x, Y + 0.11, v.y);
-      dot.visible = !picked('vert', id);
-      add(dot, 'vert', id, v.x, v.y);
-    }
-    for (const id of h.cities || []) {
-      const v = VERTS[id];
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.27, 0.35, 32), glow());
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(v.x, Y + 0.08, v.y);
-      add(ring, 'city', id, v.x, v.y);
-    }
-    for (const id of h.hexes || []) {
-      const hx = HEXES[id];
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.66, 6, 1, Math.PI / 6), glow());
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.set(hx.x, Y + 0.13, hx.y);
-      ring.material.color.set('#ffd34d'); ring.material.opacity = 0.75;
-      add(ring, 'hex', id, hx.x, hx.y);
-    }
-
-    if (ghost) {
-      let obj = null;
-      if (ghost.kind === 'edge') {
-        const e = EDGES[ghost.id], a = VERTS[e.a], b = VERTS[e.b];
-        obj = M.road(ghost.color, 0.7);
-        obj.position.set(e.x, Y + 0.03, e.y);
-        obj.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
-      } else if (ghost.kind === 'vert' || ghost.kind === 'city') {
-        const v = VERTS[ghost.id];
-        obj = ghost.kind === 'city' ? M.city(ghost.color) : M.settlement(ghost.color);
-        obj.position.set(v.x, Y + 0.03, v.y);
-      } else if (ghost.kind === 'hex') {
-        const hx = HEXES[ghost.id];
-        obj = M.robber();
-        obj.position.set(hx.x, Y, hx.y + 0.56);
-      }
-      if (obj) {
-        obj.userData.ghost = obj.position.y;
-        this.marks.add(obj);
-        this.ghostObj = obj;
-      }
-    } else this.ghostObj = null;
   }
 
   // ------------------------------------------------------------ dice
   async rollDice(values) {
-    this.clearDice();
-    const faces = (n) => canvasTex(128, 128, (x) => {
-      x.fillStyle = '#fffdf6'; x.fillRect(0, 0, 128, 128);
-      x.strokeStyle = '#d8ccae'; x.lineWidth = 8; x.strokeRect(4, 4, 120, 120);
-      x.fillStyle = n === 1 ? '#c22a1c' : '#1d2433';
-      const P = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
-      for (const [cx, cy] of P[n]) { x.beginPath(); x.arc(30 + cx * 34, 30 + cy * 34, n === 1 ? 18 : 13, 0, TAU); x.fill(); }
+    const dice = this.dice = values.map((v, i) => ({ v, i, face: v, k: 0, fade: 1, spin: (i ? -1 : 1) * (1 + Math.random() * 0.5) }));
+    let tick = 0;
+    this.tween(0.85, (k) => {
+      tick += 1;
+      for (const d of dice) {
+        d.k = k;
+        if (k >= 0.78) d.face = d.v;
+        else if (tick % 4 === 0) d.face = 1 + Math.floor(Math.random() * 6);
+      }
     });
-    // BoxGeometry face order: +x -x +y -y +z -z
-    const order = [3, 4, 1, 6, 2, 5];
-    const normals = { 1: [0, 1, 0], 2: [0, 0, 1], 3: [1, 0, 0], 4: [-1, 0, 0], 5: [0, 0, -1], 6: [0, -1, 0] };
-    const mats = order.map((n) => new THREE.MeshStandardMaterial({ map: faces(n), roughness: 0.35 }));
-
-    const fwd = new THREE.Vector3(-Math.sin(this.view.yaw), 0, -Math.cos(this.view.yaw));
-    const right = new THREE.Vector3(Math.cos(this.view.yaw), 0, -Math.sin(this.view.yaw));
-    const size = Math.max(0.55, this.view.dist / 26);
-    this.dice = values.map((v, i) => {
-      const die = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), mats);
-      die.castShadow = true;
-      const rest = this.view.target.clone()
-        .addScaledVector(right, (i ? 0.62 : -0.62) * size * 1.5)
-        .addScaledVector(fwd, (i ? 0.1 : -0.2) * size)
-        .setY(1.35 + size / 2);
-      const start = rest.clone().addScaledVector(right, (i ? 1 : -1) * size * 3.5).addScaledVector(fwd, -size * 4).setY(4.5);
-      const final = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(...normals[v]), new THREE.Vector3(0, 1, 0));
-      final.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), this.view.yaw + (Math.random() - 0.5) * 0.6));
-      const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();
-      const spins = 3 + Math.random() * 2;
-      this.fx.add(die);
-      this.tween(0.95, (k) => {
-        die.position.lerpVectors(start, rest, easeOut(k));
-        die.position.y = rest.y + (start.y - rest.y) * (1 - k) ** 2 + Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) * 1.1;
-        const spin = new THREE.Quaternion().setFromAxisAngle(axis, (1 - easeOut(k)) * spins * TAU);
-        die.quaternion.copy(final).premultiply(spin);
-      });
-      return die;
-    });
-    await this.wait(1.05);
-  }
-
-  clearDice() {
-    for (const d of this.dice || []) {
-      this.fx.remove(d);
-      d.geometry.dispose();
-      for (const m of d.material) { m.map?.dispose(); m.dispose(); }
-    }
-    this.dice = null;
+    await this.wait(0.95);
   }
 
   async dismissDice() {
     const dice = this.dice;
     if (!dice) return;
-    this.tween(0.3, (k) => { for (const d of dice) d.scale.setScalar(Math.max(0.001, 1 - ease(k))); });
-    await this.wait(0.32);
-    if (this.dice === dice) this.clearDice();
+    this.tween(0.25, (k) => { for (const d of dice) d.fade = 1 - k; });
+    await this.wait(0.27);
+    if (this.dice === dice) this.dice = null;
   }
 
   // ------------------------------------------------------------ camera
   setInsets(insets) {
     this.insets = { top: 0, bottom: 0, left: 0, right: 0, ...insets };
-    this.resize();
-  }
-
-  resize() {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    const { top, bottom, left, right } = this.insets;
-    // Shift the picture so the island sits in the middle of the space the HUD leaves.
-    this.camera.setViewOffset(w, h, (right - left) / 2, (bottom - top) / 2, w, h);
     this.fit();
   }
 
-  /** Camera distance at which the whole island (and its harbours) fits the free area. */
+  resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.w = this.canvas.clientWidth || window.innerWidth;
+    this.h = this.canvas.clientHeight || window.innerHeight;
+    this.dpr = dpr;
+    this.canvas.width = Math.round(this.w * dpr);
+    this.canvas.height = Math.round(this.h * dpr);
+    this.fit();
+  }
+
+  /** Pixels per world unit at which the island and its harbours fill the free area. */
   fit() {
     if (!this.bounds) return;
-    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     const { top, bottom, left, right } = this.insets;
-    const freeW = Math.max(120, w - left - right) / w;
-    const freeH = Math.max(120, h - top - bottom) / h;
-    const t = Math.tan((this.camera.fov * Math.PI) / 360);
-    const bw = this.bounds.maxX - this.bounds.minX + 1.7;
-    const bh = (this.bounds.maxZ - this.bounds.minZ + 2.1) * Math.sin(PITCH) + 0.6;
-    this.fitDist = Math.max(bw / (2 * t * this.camera.aspect * freeW), bh / (2 * t * freeH));
+    const freeW = Math.max(120, this.w - left - right);
+    const freeH = Math.max(120, this.h - top - bottom);
+    const b = this.bounds;
+    this.fitScale = Math.min(freeW / (b.maxX - b.minX + 1.7), freeH / (b.maxY - b.minY + 1.7));
+  }
+
+  get scale() { return this.fitScale * this.view.zoom; }
+  get origin() {
+    const { top, bottom, left, right } = this.insets;
+    return { x: (left + this.w - right) / 2, y: (top + this.h - bottom) / 2 };
   }
 
   recenter(intro = false) {
     this.fit();
     const b = this.bounds;
     if (!b) return;
-    const centre = new THREE.Vector3((b.minX + b.maxX) / 2, 0, (b.minZ + b.maxZ) / 2);
-    const from = { t: this.view.target.clone(), z: this.view.zoom, y: this.view.yaw };
-    if (intro) { from.z = 1.9; from.y = -0.55; from.t.copy(centre); }
-    const yaw = Math.round(from.y / TAU) * TAU;
-    this.tween(intro ? 1.8 : 0.5, (k) => {
-      const e = ease(k);
-      this.view.target.lerpVectors(from.t, centre, e);
-      this.view.zoom = from.z + (1 - from.z) * e;
-      this.view.yaw = from.y + (yaw - from.y) * e;
+    const to = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, zoom: 1 };
+    if (intro) Object.assign(this.view, to, { zoom: 0.85 });
+    const from = { ...this.view };
+    this.tween(intro ? 0.9 : 0.4, (k) => {
+      for (const key of ['x', 'y', 'zoom']) this.view[key] = from[key] + (to[key] - from[key]) * easeOut(k);
     });
   }
 
-  updateCamera() {
-    const v = this.view;
-    v.dist = this.fitDist * v.zoom;
-    const cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
-    this.camera.position.set(
-      v.target.x + Math.sin(v.yaw) * cp * v.dist,
-      sp * v.dist,
-      v.target.z + Math.cos(v.yaw) * cp * v.dist,
-    );
-    this.camera.lookAt(v.target);
-    this.camera.updateProjectionMatrix();
+  screenOf(x, y) {
+    const o = this.origin, s = this.scale;
+    return { x: o.x + (x - this.view.x) * s, y: o.y + (y - this.view.y) * s };
   }
-
-  /** Where a world point lands on screen, in CSS pixels. */
-  project(x, y, z) {
-    const p = new THREE.Vector3(x, y, z).project(this.camera);
-    const r = this.canvas.getBoundingClientRect();
-    return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height };
+  worldAt(clientX, clientY) {
+    const r = this.canvas.getBoundingClientRect(), o = this.origin, s = this.scale;
+    return { x: this.view.x + (clientX - r.left - o.x) / s, y: this.view.y + (clientY - r.top - o.y) / s };
   }
-  hexScreen(i) { return this.project(HEXES[i].x, Y + 0.2, HEXES[i].y); }
-
-  groundAt(clientX, clientY) {
+  hexScreen(i) {
+    const p = this.screenOf(HEXES[i].x, HEXES[i].y);
     const r = this.canvas.getBoundingClientRect();
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera({ x: ((clientX - r.left) / r.width) * 2 - 1, y: -((clientY - r.top) / r.height) * 2 + 1 }, this.camera);
-    const out = new THREE.Vector3();
-    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -Y), out) ? out : null;
+    return { x: p.x + r.left, y: p.y + r.top };
   }
 
   pick(clientX, clientY) {
-    const p = this.groundAt(clientX, clientY);
-    if (!p) return null;
+    const p = this.worldAt(clientX, clientY);
     let best = null, bestD = Infinity;
-    for (const t of this.targets || []) {
+    for (const t of this.targets) {
       const reach = t.kind === 'hex' ? 0.95 : 0.46;
-      const d = Math.hypot(t.x - p.x, t.z - p.z);
+      const d = Math.hypot(t.x - p.x, t.y - p.y);
       if (d < reach && d < bestD) { best = t; bestD = d; }
     }
     return best ? { kind: best.kind, id: best.id } : null;
@@ -652,31 +472,22 @@ export class Board3D {
   bindInput() {
     const el = this.canvas;
     const pts = new Map();
-    let moved = 0, gesture = null, rotating = false;
-    const clampTarget = () => {
+    let moved = 0, gesture = null;
+    const pan = (dx, dy) => {
       const b = this.bounds;
       if (!b) return;
-      this.view.target.x = Math.min(b.maxX, Math.max(b.minX, this.view.target.x));
-      this.view.target.z = Math.min(b.maxZ, Math.max(b.minZ, this.view.target.z));
+      this.view.x = Math.min(b.maxX, Math.max(b.minX, this.view.x - dx / this.scale));
+      this.view.y = Math.min(b.maxY, Math.max(b.minY, this.view.y - dy / this.scale));
     };
-    const pan = (dx, dy) => {
-      const per = (2 * Math.tan((this.camera.fov * Math.PI) / 360) * this.view.dist) / (el.clientHeight || 1);
-      const c = Math.cos(this.view.yaw), s = Math.sin(this.view.yaw);
-      const mx = -dx * per, mz = (-dy * per) / Math.sin(PITCH);
-      this.view.target.x += mx * c + mz * s;
-      this.view.target.z += -mx * s + mz * c;
-      clampTarget();
-    };
-    const zoom = (f) => { this.view.zoom = Math.min(1.25, Math.max(0.35, this.view.zoom * f)); };
+    const zoom = (f) => { this.view.zoom = Math.min(3, Math.max(0.8, this.view.zoom * f)); };
     const two = () => {
       const [a, b] = [...pts.values()];
-      return { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     };
-
     el.addEventListener('pointerdown', (e) => {
       el.setPointerCapture(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size === 1) { moved = 0; rotating = e.button === 2; } else { gesture = two(); moved = 99; }
+      if (pts.size === 1) moved = 0; else { gesture = two(); moved = 99; }
     });
     el.addEventListener('pointermove', (e) => {
       const p = pts.get(e.pointerId);
@@ -685,30 +496,22 @@ export class Board3D {
       p.x = e.clientX; p.y = e.clientY;
       if (pts.size === 1) {
         moved += Math.abs(dx) + Math.abs(dy);
-        if (rotating) this.view.yaw -= dx * 0.006;
-        else if (moved > 8) pan(dx, dy);
+        if (moved > 8) pan(dx, dy);
       } else if (pts.size === 2 && gesture) {
         const g = two();
-        zoom(gesture.d / Math.max(1, g.d));
-        let turn = g.a - gesture.a;
-        if (turn > Math.PI) turn -= TAU;
-        if (turn < -Math.PI) turn += TAU;
-        this.view.yaw += turn;
+        zoom(g.d / Math.max(1, gesture.d));
         pan(g.x - gesture.x, g.y - gesture.y);
         gesture = g;
       }
     });
     const end = (e) => {
       if (!pts.delete(e.pointerId)) return;
-      if (e.type === 'pointerup' && pts.size === 0 && moved <= 8 && e.button !== 2) {
-        this.onTap?.(this.pick(e.clientX, e.clientY));
-      }
+      if (e.type === 'pointerup' && pts.size === 0 && moved <= 8 && e.button === 0) this.onTap?.(this.pick(e.clientX, e.clientY));
       gesture = null;
     };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
-    el.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); }, { passive: false });
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.001)); }, { passive: false });
   }
 
   // ------------------------------------------------------------ loop
@@ -718,11 +521,10 @@ export class Board3D {
   }
   wait(seconds) { return new Promise((res) => setTimeout(res, seconds * 1000)); }
 
-  frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.1);
+  frame(now) {
+    const dt = Math.min(Math.max(0, now - this.last) / 1000, 0.1);
+    this.last = now;
     this.time += dt;
-    const t = this.time;
-    // Tweens run on wall time, so an animation still finishes in a background tab.
     for (let i = 0; i < this.tweens.length; i++) {
       const w = this.tweens[i];
       w.t += dt;
@@ -731,44 +533,216 @@ export class Board3D {
       w.fn(k);
       if (k >= 1) { this.tweens.splice(i--, 1); w.done?.(); }
     }
-    this.water.material.uniforms.uTime.value = t;
-    for (const o of this.animated) {
-      const u = o.userData;
-      if (u.spin) u.spin.obj.rotation[u.spin.axis] = t * u.spin.speed;
-      if (u.graze) {
-        o.rotation.y = u.graze.base + Math.sin(t * 0.35 + u.graze.phase) * 0.6;
-        o.rotation.z = -Math.max(0, Math.sin(t * 0.9 + u.graze.phase)) * 0.12;
-      }
-      if (u.bob) {
-        o.position.y = 0.03 + Math.sin(t * 1.4 + u.bob.phase) * 0.018;
-        o.rotation.z = Math.sin(t * 1.1 + u.bob.phase) * 0.05;
-      }
-      if (u.drift) o.position.y = u.drift.y + Math.sin(t * 0.8 + u.drift.phase) * 0.03;
-      if (u.smoke) {
-        for (const p of o.children) {
-          const k = (t * 0.35 + p.userData.offset) % 1;
-          p.position.set(k * k * 0.14, k * 0.32, 0);
-          p.scale.setScalar(0.4 + k * 1.1);
-          p.material.opacity = 0.65 * (1 - k);
-        }
-      }
-    }
-    const beat = 1 + Math.sin(t * 4.5) * 0.14;
-    for (const m of this.targets || []) m.obj.scale.setScalar(m.kind === 'hex' ? 1 + Math.sin(t * 3) * 0.05 : beat);
-    if (this.ghostObj) this.ghostObj.position.y = this.ghostObj.userData.ghost + 0.14 + Math.sin(t * 5) * 0.06;
-    if (this.spinning) this.view.yaw += dt * 0.07;
-    this.updateCamera();
-    this.renderer.render(this.scene, this.camera);
+    for (let i = this.puffs.length - 1; i >= 0; i--) if ((this.puffs[i].t += dt / 0.55) >= 1) this.puffs.splice(i, 1);
+    this.draw();
   }
 
-  disposeGroup(group) {
-    group.traverse((o) => {
-      if (o === group) return;
-      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-      if (o.isSprite || o.material?.isMeshBasicMaterial) {
-        if (o.material.map) { o.material.map.dispose(); o.material.dispose(); }
+  // ------------------------------------------------------------ drawing
+  draw() {
+    const c = this.ctx, t = this.time;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawSea(c, t);
+    if (!this.tiles.length) return;
+
+    const o = this.origin, s = this.scale;
+    const bob = this.spinning ? Math.sin(t * 0.5) * 0.08 : 0;
+    c.translate(o.x, o.y);
+    c.scale(s, s);
+    c.translate(-this.view.x, -this.view.y + bob);
+
+    this.drawShore(c, t);
+    this.drawPorts(c);
+    this.drawTiles(c);
+    this.drawFlashes(c);
+    this.drawPieces(c);
+    this.drawTargets(c, t);
+    this.drawGhost(c, t);
+    this.drawPuffs(c);
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.drawDice(c);
+  }
+
+  drawSea(c, t) {
+    const o = this.origin;
+    const g = c.createRadialGradient(o.x, o.y, 0, o.x, o.y, Math.max(this.w, this.h) * 0.75);
+    g.addColorStop(0, '#1b6b8f'); g.addColorStop(0.55, '#10486c'); g.addColorStop(1, '#08243f');
+    c.fillStyle = g;
+    c.fillRect(0, 0, this.w, this.h);
+    // Slow swells: short arcs that drift and breathe.
+    c.strokeStyle = '#a8e4f0';
+    c.lineCap = 'round';
+    c.lineWidth = 1.5;
+    const stepX = 92, stepY = 58;
+    for (let row = 0; row * stepY < this.h + stepY; row++) {
+      for (let col = -1; col * stepX < this.w + stepX; col++) {
+        const seed = Math.sin(row * 91.7 + col * 47.3) * 43758.5;
+        const r = seed - Math.floor(seed);
+        const x = col * stepX + (row % 2) * 46 + r * 40 + Math.sin(t * 0.25 + r * 9) * 14;
+        const y = row * stepY + r * 24;
+        c.globalAlpha = 0.04 + 0.1 * Math.max(0, Math.sin(t * 0.8 + r * 20));
+        c.beginPath(); c.moveTo(x - 11, y); c.quadraticCurveTo(x, y - 6, x + 11, y); c.stroke();
       }
-    });
-    group.clear();
+    }
+    c.globalAlpha = 1;
+  }
+
+  /** Opaque passes, so neighbouring hexes merge into one coastline. */
+  drawShore(c, t) {
+    const pass = (radius, color) => {
+      c.beginPath();
+      for (const h of this.tiles) if (h.appear > 0) hexPath(c, h.x, h.y, radius * Math.min(1, h.appear * 1.3));
+      c.fillStyle = color;
+      c.fill();
+    };
+    const tide = Math.sin(t * 1.1) * 0.025;
+    pass(1.52 + tide, 'rgba(70,170,190,0.28)');
+    pass(1.34 + tide, '#2a8ba6');
+    pass(1.21 - tide, '#d9f4f2');
+    pass(1.15, '#cfae72');
+    pass(1.11, '#ecd8a6');
+  }
+
+  drawPorts(c) {
+    for (const p of this.ports) {
+      c.lineCap = 'round';
+      for (const v of [p.a, p.b]) {
+        for (const [style, width] of [['#3b2410', 0.12], ['#b98a52', 0.07]]) {
+          c.strokeStyle = style; c.lineWidth = width;
+          c.beginPath(); c.moveTo(v.x, v.y); c.lineTo(p.x, p.y); c.stroke();
+        }
+      }
+      c.fillStyle = 'rgba(8,12,22,0.4)';
+      c.beginPath(); c.arc(p.x + 0.03, p.y + 0.06, 0.34, 0, TAU); c.fill();
+      c.fillStyle = '#10304d';
+      c.beginPath(); c.arc(p.x, p.y, 0.34, 0, TAU); c.fill();
+      c.strokeStyle = RES_COLOR[p.kind]; c.lineWidth = 0.07; c.stroke();
+      const img = iconImages[p.kind];
+      if (p.kind !== 'any' && img) c.drawImage(img, p.x - 0.2, p.y - 0.29, 0.4, 0.4);
+      // Canvas fonts below about 1px are unreliable, so the label is drawn scaled.
+      c.save();
+      c.translate(p.x, p.y + (p.kind === 'any' ? 0.01 : 0.18));
+      c.scale(0.01, 0.01);
+      c.fillStyle = '#fff';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.font = `800 ${p.kind === 'any' ? 27 : 18}px system-ui, sans-serif`;
+      c.fillText(p.kind === 'any' ? '3:1' : '2:1', 0, 0);
+      c.restore();
+    }
+  }
+
+  drawTiles(c) {
+    for (const h of this.tiles) {
+      if (h.appear <= 0) continue;
+      const k = Math.max(0, backOut(h.appear));
+      c.globalAlpha = Math.min(1, h.appear * 2);
+      c.drawImage(tileSprite(h.terrain), h.x - (SQ3 / 2) * k, h.y - k + (1 - h.appear) * 0.5, SQ3 * k, 2 * k);
+      c.globalAlpha = 1;
+      if (!h.num || h.appear < 1) continue;
+      const blocked = this.robber?.hex === h.i;
+      const size = 0.3 * (1 + h.pop * 0.35);
+      c.globalAlpha = blocked ? 0.55 : 1;
+      c.drawImage(tokenSprite(h.num), h.x - size, h.y + 0.38 - size, size * 2, size * 2.1);
+      c.globalAlpha = 1;
+    }
+  }
+
+  drawFlashes(c) {
+    for (const { t, k } of this.flashes) {
+      c.beginPath(); hexPath(c, t.x, t.y, 0.93);
+      c.strokeStyle = '#ffe27a';
+      c.lineWidth = 0.11;
+      c.globalAlpha = Math.abs(Math.sin(k * Math.PI * 3)) * (1 - k * 0.5);
+      c.stroke();
+      c.fillStyle = '#fff1a8';
+      c.globalAlpha *= 0.25;
+      c.fill();
+      c.globalAlpha = 1;
+    }
+  }
+
+  drawPiece(c, p, extra = 0) {
+    c.save();
+    c.translate(p.x, p.y - (p.lift || 0) * 1.1 - extra);
+    const sq = p.squash || 0, big = 1 + (p.lift || 0) * 0.5;
+    c.scale(big * (1 + sq), big * (1 - sq));
+    if (p.kind === 'road') drawRoad(c, p.color, p.angle);
+    else if (p.kind === 'house') drawSettlement(c, p.color);
+    else if (p.kind === 'city') drawCity(c, p.color);
+    else drawRobber(c);
+    c.restore();
+  }
+
+  drawPieces(c) {
+    const list = [...this.pieces.values()];
+    if (this.robber) list.push({ kind: 'robber', ...this.robber });
+    // Roads underneath, then whatever stands up, back to front.
+    list.sort((a, b) => (a.kind !== 'road') - (b.kind !== 'road') || a.y - b.y);
+    for (const p of list) this.drawPiece(c, p);
+  }
+
+  /** Every legal spot gets a pulsing bright-green marker: no tile art or frame is that colour. */
+  drawTargets(c, t) {
+    const beat = 1 + Math.sin(t * 4.5) * 0.13;
+    const DARK = '#07260f', LIT = '#4dff88';
+    for (const m of this.targets) {
+      if (m.hidden) continue;
+      c.save();
+      c.translate(m.x, m.y + (m.kind === 'hex' ? 0.38 : 0));
+      c.lineCap = 'round';
+      const stroke = (width) => {
+        c.strokeStyle = DARK; c.lineWidth = width + 0.07; c.stroke();
+        c.strokeStyle = LIT; c.lineWidth = width; c.stroke();
+      };
+      if (m.kind === 'edge') {
+        c.rotate(m.angle);
+        c.beginPath(); c.moveTo(-0.22 * beat, 0); c.lineTo(0.22 * beat, 0);
+        stroke(0.12 * beat);
+      } else {
+        const radius = m.kind === 'vert' ? 0.15 : m.kind === 'city' ? 0.37 : 0.4;
+        c.scale(beat, beat);
+        c.beginPath(); c.arc(0, 0, radius, 0, TAU);
+        if (m.kind !== 'city') { c.fillStyle = `rgba(77,255,136,${m.kind === 'vert' ? 0.6 : 0.22})`; c.fill(); }
+        stroke(0.065);
+      }
+      c.restore();
+    }
+  }
+
+  drawGhost(c, t) {
+    if (!this.ghost) return;
+    c.globalAlpha = 0.85;
+    this.drawPiece(c, this.ghost, 0.1 + Math.sin(t * 5) * 0.05);
+    c.globalAlpha = 1;
+  }
+
+  drawPuffs(c) {
+    for (const p of this.puffs) {
+      c.fillStyle = '#fbeecb';
+      c.globalAlpha = 1 - p.t;
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * TAU;
+        const d = 0.15 + easeOut(p.t) * 0.4;
+        c.beginPath(); c.arc(p.x + Math.cos(a) * d, p.y + Math.sin(a) * d * 0.55, 0.07 * (1 - p.t * 0.6), 0, TAU); c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+  }
+
+  drawDice(c) {
+    if (!this.dice) return;
+    const o = this.origin;
+    const size = Math.max(52, Math.min(78, this.w * 0.13));
+    for (const d of this.dice) {
+      const k = easeOut(d.k);
+      const side = d.i ? 1 : -1;
+      const x = o.x + side * size * 0.68 + side * (1 - k) * this.w * 0.35;
+      const y = o.y - Math.abs(Math.sin(d.k * Math.PI * 2.5)) * (1 - d.k) * 110 - (1 - k) * 60;
+      c.save();
+      c.globalAlpha = d.fade;
+      c.translate(x, y);
+      c.rotate((1 - k) * d.spin * TAU + side * 0.09);
+      drawDie(c, size, d.face);
+      c.restore();
+    }
   }
 }

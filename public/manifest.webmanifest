@@ -2,7 +2,7 @@
   "id": "/hexcolony-deluxe/",
   "name": "HexColony Deluxe",
   "short_name": "HexColony",
-  "description": "Settle, trade and build on a living 3D island.",
+  "description": "Settle, trade and build on your own island.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

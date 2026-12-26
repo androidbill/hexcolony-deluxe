@@ -1,5 +1,5 @@
 // HexColony Deluxe: menus, the game screen, and everything that ties the rules to the
-// 3D island.
+// board.
 
 import * as R from '../rules.js';
 import { RESOURCES, LAYOUT_INFO, TERRAIN, VERTS, HEXES, makeBoard } from '../board.js';
@@ -9,7 +9,7 @@ import { ACHIEVEMENTS } from '../profile.js';
 import { APP_VERSION } from '../version.js';
 import { maskText } from '../clean.js';
 import { setSound, soundEnabled } from '../audio.js';
-import { Board3D } from './scene.js';
+import { Board } from './scene.js';
 import { LocalSession, OnlineSession, boardOf } from './session.js';
 import { RES_ICON, RES_NAME, UI } from './icons.js';
 import {
@@ -17,7 +17,7 @@ import {
   toast, flourish, fly, confetti, prefs, syncMusic, startAudio, profile, level, recordGame,
 } from './ui.js';
 
-let board3d = null;
+let view = null;
 let session = null;
 let lastSeq = 0;
 let busy = 0;                // animations in flight
@@ -39,15 +39,15 @@ function show(screen) {
   document.body.dataset.screen = screen;
   for (const s of $$('.screen')) s.hidden = s.id !== `screen-${screen}`;
   if (screen !== 'game') {
-    board3d.spinning = true;
-    board3d.setInsets(screen === 'home' && innerWidth > 860 ? { left: 440 } : { top: innerHeight * 0.12 });
-  } else board3d.spinning = false;
+    view.spinning = true;
+    view.setInsets(screen === 'home' && innerWidth > 860 ? { left: 440 } : { top: innerHeight * 0.12 });
+  } else view.spinning = false;
 }
 
 /** The island drifting behind the menus. */
 async function attract() {
   const board = makeBoard(Math.floor(Math.random() * 1e9), 'random', 'classic');
-  await board3d.setBoard(board, null);
+  await view.setBoard(board, null);
   const colors = ['#ff4d4f', '#35c4ff', '#ffd52b'];
   const demo = { bldg: {}, roads: {}, robber: board.robber };
   const spots = VERTS.map((v) => v.i).sort(() => Math.random() - 0.5);
@@ -59,8 +59,8 @@ async function attract() {
     demo.roads[VERTS[v].edges[0]] = n % 3;
     n += 1;
   }
-  board3d.sync(demo, (p) => colors[p], false);
-  board3d.setHighlights({}, null);
+  view.sync(demo, (p) => colors[p], false);
+  view.setHighlights({}, null);
 }
 
 function renderHome() {
@@ -294,19 +294,19 @@ async function present(s, game) {
 
   busy += 1;
   try {
-    if (await board3d.setBoard(board, game)) board3d.recenter();
+    if (await view.setBoard(board, game)) view.recenter();
     const roll = events.find((e) => e.t === 'roll');
     if (roll && !document.hidden) {
-      board3d.setHighlights({}, null);
+      view.setHighlights({}, null);
       play('dice');
-      await board3d.rollDice(roll.dice);
+      await view.rollDice(roll.dice);
       showDice(roll.dice);
-      if (roll.roll === 7) flourish('Seven!', 'The robber stirs', { color: '#ff5a4a', ms: 1300 });
+      if (roll.roll === 7) flourish('Seven!', game.useRobber === false ? 'Time to raid a rival' : 'The robber stirs', { color: '#ff5a4a', ms: 1300 });
     } else if (roll) showDice(roll.dice);
-    board3d.sync(game, colorHex, !first);
+    view.sync(game, colorHex, !first);
     render();
     for (const e of events) animate(e, game, board);
-    if (roll) { await sleep(document.hidden ? 0 : 650); board3d.dismissDice(); }
+    if (roll) { await sleep(document.hidden ? 0 : 650); view.dismissDice(); }
   } finally { busy -= 1; }
 
   if (first && game.phase === 'setup' && myTurn()) flourish('Claim your land', 'Place a settlement on a glowing corner');
@@ -334,12 +334,12 @@ function animate(e, game, board) {
     case 'produce': {
       const hexes = e.roll ? (board.byNumber[e.roll] || []).filter((i) => i !== game.robber || game.useRobber === false) : [];
       const paying = hexes.filter((i) => HEXES[i].corners.some((v) => game.bldg[v]));
-      if (paying.length) board3d.pulseHexes(paying);
+      if (paying.length) view.pulseHexes(paying);
       let delay = 150;
       for (const [pid, bag] of Object.entries(e.gains)) {
         for (const [res, n] of Object.entries(bag)) {
           const src = paying.find((i) => board.tiles[i].res === res && HEXES[i].corners.some((v) => game.bldg[v]?.p === pid));
-          const from = src !== undefined ? board3d.hexScreen(src) : { x: innerWidth / 2, y: innerHeight / 2 };
+          const from = src !== undefined ? view.hexScreen(src) : { x: innerWidth / 2, y: innerHeight / 2 };
           const to = pid === session.meId ? center($(`[data-res="${res}"]`)) : chip(pid);
           for (let k = 0; k < Math.min(n, 4); k++) { fly(RES_ICON[res], from, to, delay); delay += 90; }
         }
@@ -425,7 +425,7 @@ function render() {
 
   const h = highlights();
   if (pending && !h[{ vert: 'verts', edge: 'edges', city: 'cities', hex: 'hexes' }[pending.kind]]?.includes(pending.id)) pending = null;
-  board3d.setHighlights(h, colorHex(session.meId), pending ? { ...pending, color: colorHex(session.meId) } : null);
+  view.setHighlights(h, colorHex(session.meId), pending ? { ...pending, color: colorHex(session.meId) } : null);
   $('#confirm').hidden = !pending;
   if (pending) $('#confirm-label').textContent = { vert: 'Build a settlement here?', edge: 'Lay a road here?', city: 'Upgrade to a city?', hex: 'Send the robber here?' }[pending.kind];
 
@@ -507,7 +507,7 @@ function renderActions() {
   }).join('');
 
   const main = $('#main-action');
-  let label = 'Waiting', icon = '', act = '';
+  let label = myTurn() || g.pending?.discard?.[session.meId] ? 'Your move' : 'Waiting', icon = '', act = '';
   if (myTurn() && g.phase === 'roll') { label = 'Roll'; icon = UI.dice; act = 'roll'; }
   else if (building && !g.turn.freeRoads) { label = 'End turn'; icon = UI.check; act = 'end'; }
   main.innerHTML = `${icon}<span>${label}</span>`;
@@ -567,7 +567,7 @@ function fitBoard() {
   const key = `${Math.round(top / 24)}|${Math.round(bottom / 24)}|${wide}`;
   if (key === fitted) return;
   fitted = key;
-  board3d.setInsets({ top, bottom });
+  view.setInsets({ top, bottom });
 }
 
 // ---------------------------------------------------------------- moves
@@ -599,7 +599,7 @@ function tapBoard(hit) {
 }
 
 function wireGame() {
-  board3d.onTap = tapBoard;
+  view.onTap = tapBoard;
   $('#confirm-yes').addEventListener('click', () => pending && commit(pending));
   $('#confirm-no').addEventListener('click', () => { pending = null; render(); });
   $('#main-action').addEventListener('click', (e) => {
@@ -640,7 +640,7 @@ function wireGame() {
   $('#btn-menu').addEventListener('click', openMenu);
   $('#btn-log').addEventListener('click', openLog);
   $('#btn-help').addEventListener('click', openHelp);
-  $('#btn-center').addEventListener('click', () => board3d.recenter());
+  $('#btn-center').addEventListener('click', () => view.recenter());
 
   setInterval(() => {
     const t = $('#timer');
@@ -794,7 +794,7 @@ function openHelp() {
       ${row('Development card', 'dev', 'Knights, bonuses and hidden points. 3 knights can take Largest Army (2 points).')}
       <p><b>Rolling 7:</b> anyone holding more than 7 cards discards half, then you move the robber and steal a card.</p>
       <p><b>Trading:</b> give the bank 4 of a kind for 1 of another, or 3 and 2 if you have built on a harbour. You can also offer deals to other players.</p>
-      <p class="muted small">Drag to move the island, pinch or scroll to zoom, twist with two fingers (or right-drag) to turn it.</p>`,
+      <p class="muted small">Drag to move the island and pinch or scroll to zoom.</p>`,
   });
 }
 
@@ -943,7 +943,7 @@ function gameOver() {
 
 // ================================================================ start
 function init() {
-  board3d = new Board3D($('#scene'));
+  view = new Board($('#scene'));
   $('#name').value = prefs.name;
   $('#name').addEventListener('input', () => { prefs.name = $('#name').value.trim(); });
   for (const n of $$('[data-ui]')) n.insertAdjacentHTML('afterbegin', UI[n.dataset.ui]);

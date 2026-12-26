@@ -1,15 +1,12 @@
 {
-  "name": "hexcolony",
-  "version": "1.0.0",
+  "name": "hexcolony-deluxe",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "HexColony - online multiplayer island-trading board game PWA",
-  "devDependencies": {
-    "sharp": "^0.35.3"
-  },
+  "description": "HexColony Deluxe - a 3D island-trading board game PWA",
   "scripts": {
-    "test": "node scripts/engine-tests.mjs && node scripts/clean-tests.mjs && node scripts/trade-tests.mjs && node scripts/session-tests.mjs && node scripts/rematch-tests.mjs && node scripts/bot-trade-tests.mjs && node scripts/tutorial-tests.mjs",
-    "tournament": "node scripts/bot-tournament.mjs",
-    "audio": "node scripts/audio-check.mjs"
+    "start": "python -m http.server 5208 --directory public",
+    "test": "node scripts/engine-tests.mjs && node scripts/clean-tests.mjs && node scripts/trade-tests.mjs && node scripts/bot-trade-tests.mjs && node scripts/tutorial-tests.mjs && node scripts/events-tests.mjs",
+    "tournament": "node scripts/bot-tournament.mjs"
   }
 }

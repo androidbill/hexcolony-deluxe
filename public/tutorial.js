@@ -126,7 +126,7 @@ export const STEPS = [
   },
   {
     id: 'trade', kind: 'info', title: 'Trading',
-    text: 'Short of something? You can trade 4 of one card to the bank for 1 of another, or less if you own a port (a settlement on the coast). You can also offer a deal to other players. The trade options are in your tray, under your cards.',
+    text: 'Short of something? You can trade 4 of one card to the bank for 1 of another, or less if you own a port (a settlement on the coast). You can also offer a deal to other players. Tap the Trade button under your cards to do either.',
   },
   {
     id: 'end', kind: 'do', title: 'End your turn',

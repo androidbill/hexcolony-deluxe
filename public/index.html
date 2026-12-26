@@ -3,1014 +3,112 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-<title>HexColony</title>
+<title>HexColony Deluxe</title>
+<meta name="description" content="Settle, trade and build on a living 3D island. Play the computer or your friends.">
+<meta name="theme-color" content="#0a2038">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="theme-color" content="#071a2c">
-<meta name="description" content="HexColony — settle the island with friends. Online multiplayer, no accounts, join by room code.">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="HexColony">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-
-<!-- Open Graph, so a pasted link unfurls into a card in Discord rather than bare text. -->
-<meta property="og:type" content="website">
-<meta property="og:site_name" content="HexColony">
-<meta property="og:title" content="HexColony">
-<meta property="og:description" content="Settle the island with friends. Online multiplayer, no accounts, join by room code.">
-<meta property="og:url" content="https://androidbill.github.io/hexcolony/">
-<meta property="og:image" content="https://androidbill.github.io/hexcolony/icons/icon-512.png">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
-<meta name="twitter:card" content="summary">
-<!-- The ?v= is what stops a new build running against the last build's stylesheet.
-     GitHub Pages serves these with max-age=600, and neither file is fetched by
-     anything that would notice it had changed, so a refresh inside that window can
-     leave new JavaScript laid out by old CSS. scripts/engine-tests.mjs fails if
-     either of these drifts from APP_VERSION, because remembering to bump them by
-     hand is exactly the kind of thing that gets forgotten. -->
-<link rel="stylesheet" href="styles.css?v=2026.11.21.01">
+<link rel="stylesheet" href="css/style.css?v=2026.12.26.01">
 </head>
-<body>
+<body data-screen="home">
 
-<!-- ============================== SPLASH ==============================
-     The launch video, over everything, once per app launch. The app boots underneath it
-     the whole time, so it only ever delays what you can see, never what is loading.
-     Tap to skip. It removes itself, rather than leaving a black screen, if the video
-     cannot start: no autoplay, no network, reduced motion, or opened inside Discord.
-     sessionStorage rather than localStorage: a reload for an update or a resume from the
-     background is the same session and plays nothing, while swiping the app away and
-     opening it again is a new one.
-     The video file carries a caption strip along the bottom and a frame line down the
-     left edge that are not meant to be shown, so styles.css crops to the picture. -->
-<div id="splash" aria-hidden="true">
-  <div class="splash-frame">
-    <video id="splash-video" src="splash.mp4" muted playsinline autoplay preload="auto"></video>
-  </div>
-</div>
-<script>
-(function () {
-  var el = document.getElementById('splash');
-  var v = document.getElementById('splash-video');
-  var seen = false;
-  try { seen = sessionStorage.getItem('hexcolony_splash') === '1'; } catch (e) {}
-  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (seen || calm || /[?&]frame_id=/.test(location.search)) { el.remove(); return; }
-  try { sessionStorage.setItem('hexcolony_splash', '1'); } catch (e) {}
+<canvas id="scene" aria-label="The island"></canvas>
+<div id="vignette"></div>
 
-  var done = false;
-  function close() {
-    if (done) return;
-    done = true;
-    el.classList.add('is-leaving');
-    setTimeout(function () { el.remove(); }, 300);
-  }
-  v.addEventListener('ended', close);
-  v.addEventListener('error', close);
-  v.addEventListener('playing', function () { setTimeout(close, 3600); });
-  el.addEventListener('click', close);
-  var started = v.play();
-  if (started && started.catch) started.catch(close);
-  // Never started — slow connection, blocked autoplay: get out of the way.
-  setTimeout(function () { if (!v.currentTime) close(); }, 2500);
-})();
-</script>
-
-<!-- ============================== LANDING ============================== -->
-<section class="screen" id="screen-home">
-  <div class="home-scroll">
-    <footer class="ver" id="ver-home"></footer>
-
+<!-- ============================== HOME ============================== -->
+<main class="screen" id="screen-home">
+  <div class="home">
     <div class="brand">
-      <h1 class="brand-logo">
-        <img src="art/logo.webp" width="2000" height="750" alt="HexColony"
-             decoding="async" fetchpriority="high">
-      </h1>
-      <p class="tagline">Settle the island. Trade hard. Play harder.</p>
+      <svg class="crest" viewBox="0 0 100 112" aria-hidden="true">
+        <defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".5" stop-color="#f2b93c"/><stop offset="1" stop-color="#b87a14"/></linearGradient></defs>
+        <path d="M50 3 94 28.500v55L50 109 6 83.500v-55z" fill="#0d2c4a" stroke="url(#gold)" stroke-width="5" stroke-linejoin="round"/>
+        <path d="M18 78 40 45l11 16 9-11 22 28z" fill="#4f8f3f"/><path d="M40 45l7 10-5-2-3 4-4-3z" fill="#fff"/>
+        <path d="M14 80h72L50 101z" fill="#1f8ea6"/><circle cx="66" cy="34" r="8" fill="url(#gold)"/>
+      </svg>
+      <h1><span>HEXCOLONY</span></h1>
+      <p>Settle. Trade. Rule the island.</p>
     </div>
 
-    <div class="card">
-      <div class="field-label">Your name</div>
-      <input id="name-input" class="text-input" type="text" maxlength="14" autocomplete="off"
-             autocapitalize="words" spellcheck="false" placeholder="Nickname">
+    <label class="namebox"><span>Your name</span><input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Captain"></label>
 
-    </div>
+    <nav class="menu">
+      <button class="btn primary big" id="btn-resume" hidden>Continue your game</button>
+      <button class="btn ghost big" id="btn-rejoin" hidden>Rejoin room <b id="rejoin-code"></b></button>
+      <button class="tile hero" id="btn-solo" data-ui="robot"><span><b>Play</b><small>Against the computer, 1 to 5 rivals</small></span></button>
+      <button class="tile" id="btn-friends" data-ui="friends"><span><b>With friends</b><small>Share a four-letter code</small></span></button>
+      <button class="tile" id="btn-learn" data-ui="learn"><span><b>Learn</b><small>A five-minute guided game</small></span></button>
+    </nav>
 
-    <div class="card" id="discord-panel" hidden>
-      <div class="card-title">Voice channel game <span class="pill">Discord</span></div>
-      <p class="hint" id="discord-hint">Everyone in this voice channel joins the same table &mdash;
-        no code needed. Pick a name and a colour above, then sit down.</p>
-      <button class="btn btn-key" id="btn-discord-join">
-        <span class="btn-label">Join the Table</span>
-        <span class="btn-sub" id="discord-sub">Same game for the whole channel</span>
-      </button>
-    </div>
-
-    <div class="card" id="online-panel">
-      <button class="btn btn-key" id="btn-rooms-create">
-        <span class="btn-label">Create a Room</span>
-        <span class="btn-sub">Open a table and let people join</span>
-      </button>
-
-      <!-- Read-only status, reflecting the choice made in the kebab menu — see
-           kebab-database in app.js. -->
-      <p class="hint backend-hint" id="backend-hint"></p>
-
-      <button class="btn btn-ghost" id="btn-join-code">
-        <span class="btn-label">Join a Room</span>
-        <span class="btn-sub">Already have a code? Type it in</span>
-      </button>
-
-      <div class="or-split"><span>or play alone</span></div>
-
-      <button class="btn btn-key" id="btn-resume" hidden>
-        <span class="btn-label">Resume Solo Game</span>
-        <span class="btn-sub" id="resume-sub"></span>
-      </button>
-
-      <button class="btn btn-ghost" id="btn-solo">
-        <span class="btn-label">Play Solo</span>
-        <span class="btn-sub">Against bots &mdash; easy, medium or hard</span>
-      </button>
-    </div>
-
-    <div class="home-row">
-      <button class="btn btn-ghost" id="btn-tutorial">Learn to Play: a quick guided game</button>
-    </div>
-    <div class="home-row">
-      <button class="btn btn-ghost" id="btn-how">How to Play</button>
-      <button class="btn btn-ghost" id="btn-settings">Settings</button>
-    </div>
-    <div class="home-row">
-      <button class="btn btn-ghost" id="btn-profile">Profile and achievements</button>
-    </div>
-
+    <button class="levelbox" id="btn-trophies">
+      <span class="badge" id="level-n">1</span>
+      <span class="grow"><b id="level-title">Castaway</b><small id="level-sub"></small><span class="bar"><i id="level-bar"></i></span></span>
+    </button>
+    <div class="row links"><button class="link" id="btn-howto">How to play</button><button class="link" id="btn-settings">Settings</button></div>
   </div>
-</section>
+</main>
 
 <!-- ============================== LOBBY ============================== -->
-<section class="screen" id="screen-lobby">
-  <header class="topbar">
-    <button class="icon-btn" id="lobby-back" aria-label="Leave">
-      <svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <div class="topbar-title">Lobby</div>
-    <!-- No share button here any more — it sat in the same top-right corner as the
-         floating kebab (hidden only on the game screen, which owns both its own
-         corners; the lobby never got the same exception), so the two collided and
-         one showed through behind the other. The kebab's own Share entry already
-         shares the room code, not just the bare app link, whenever one is open —
-         see shareApp's inRoom check — so nothing here needed replacing.
-         The spacer stays: the title is centred in whatever space is left between the
-         two ends of this row, and a back button with nothing to balance it on the
-         right would drag "Lobby" off-centre by exactly its own width. -->
-    <div class="icon-btn" aria-hidden="true" style="visibility: hidden;"></div>
-  </header>
-
-  <div class="lobby-scroll">
-    <div class="code-hero">
-      <span class="code-hero-l">Room code</span>
-      <button class="code-hero-v" id="lobby-code" title="Tap to copy">----</button>
-      <span class="code-hero-s">Everyone taps <b>Join</b> and types this</span>
-    </div>
-
-    <!-- Pinned while the setup card below it scrolls — who's actually at the table is
-         worth keeping in view the whole time you're picking a map and settings, not just
-         at the top of the screen you scroll straight past. -->
-    <div class="card" id="lobby-seats-card">
-      <div class="card-title">At the table <span id="lobby-count" class="pill">1</span></div>
-      <div class="seat-list" id="seat-list"></div>
-      <p class="hint" id="lobby-hint">Waiting for players…</p>
-    </div>
-
-    <div class="card" id="lobby-settings">
-      <div class="card-title">Game setup</div>
-
-      <!-- Three groups, in the order a table actually decides them: which island, how
-           long the game runs, and what it looks like. The section headings do most of the
-           shortening — six rows that each had to introduce themselves became three
-           stretches of related settings that only need a heading each. -->
-      <div class="opt-group">The island</div>
-
-      <div class="opt-row col">
-        <div class="seg-row grid2">
-          <button class="seg on" data-layout="classic">Classic &middot; 19</button>
-          <button class="seg" data-layout="expansion">Expansion &middot; 30</button>
-          <button class="seg" data-layout="newfoundland">Newfoundland &middot; 55</button>
-          <button class="seg" data-layout="dynamic">Dynamic</button>
-        </div>
-        <!-- Only up when Dynamic is the choice: a size picker for a board nobody has
-             picked is a row explaining itself to no one. -->
-        <div class="seg-row sub" id="dyn-size-row" hidden>
-          <button class="seg" data-dynsize="30">30</button>
-          <button class="seg" data-dynsize="41">41</button>
-          <button class="seg" data-dynsize="52">52</button>
-        </div>
-        <em class="opt-note" id="layout-blurb">19 tiles. The standard island, best for 3 or 4 players.</em>
-      </div>
-
-      <div class="opt-row col">
-        <span class="opt-l">Mystery Tiles</span>
-        <div class="seg-row">
-          <button class="seg on" data-fog="off">Off</button>
-          <button class="seg" data-fog="on">On</button>
-        </div>
-        <em class="opt-note" id="fog-blurb">Every tile shown from the start.</em>
-      </div>
-
-      <div class="opt-row col">
-        <span class="opt-l">Random events</span>
-        <div class="seg-row">
-          <button class="seg on" data-events="off">Off</button>
-          <button class="seg" data-events="on">On</button>
-        </div>
-        <em class="opt-note" id="events-blurb">Just the dice.</em>
-      </div>
-
-      <div class="opt-row col">
-        <span class="opt-l">Secret objectives</span>
-        <div class="seg-row">
-          <button class="seg on" data-goals="off">Off</button>
-          <button class="seg" data-goals="on">On</button>
-        </div>
-        <em class="opt-note" id="goals-blurb">Everyone plays for points in the open.</em>
-      </div>
-
-      <div class="opt-row col">
-        <div class="sea-row" id="sea-row"></div>
-      </div>
-
-      <div class="opt-group">The game</div>
-
-      <button class="speed-btn" id="speed-btn" type="button">
-        <b>&#9889; Speed mode</b><span>8 points to win &middot; 15 second turns</span>
-      </button>
-
-      <!-- Two numbers side by side. They are the same shape of control and they are read
-           together — how long this runs, and how much a seven hurts. -->
-      <div class="opt-pair">
-        <div class="opt-cell">
-          <span class="opt-l">Points to win</span>
-          <div class="stepper">
-            <button class="step-b" data-set="target" data-step="-1">&minus;</button>
-            <span class="step-v" id="set-target">10</span>
-            <button class="step-b" data-set="target" data-step="1">+</button>
-          </div>
-        </div>
-        <div class="opt-cell wide" id="set-discard-cell">
-          <span class="opt-l">Discard at <b class="slide-v" id="set-discard">7</b> cards</span>
-          <input type="range" class="slide" id="set-discard-slider" min="7" max="20" step="1" value="7" aria-label="Discard limit">
-        </div>
-      </div>
-
-      <div class="opt-row col">
-        <span class="opt-l">Turn timer</span>
-        <div class="seg-row">
-          <button class="seg on" data-timer="0">Off</button>
-          <button class="seg" data-timer="15">15s</button>
-          <button class="seg" data-timer="30">30s</button>
-          <button class="seg" data-timer="45">45s</button>
-          <button class="seg" data-timer="60">60s</button>
-        </div>
-        <em class="opt-note" id="timer-blurb">No limit — take as long as you like.</em>
-      </div>
-
-      <div class="opt-row col">
-        <span class="opt-l">Rolling a 7</span>
-        <div class="seg-row">
-          <button class="seg on" data-robber="on">Discard</button>
-          <button class="seg" data-robber="off">No Discard</button>
-        </div>
-        <em class="opt-note" id="robber-blurb">Discard down, move the robber, rob whoever it lands on.</em>
-      </div>
-
-    </div>
-
-    <div class="lobby-actions">
-      <button class="btn btn-key" id="btn-start"><span class="btn-label">Start Game</span></button>
-      <p class="hint" id="start-hint">Needs at least 2 players.</p>
-    </div>
+<main class="screen" id="screen-lobby" hidden>
+  <div class="lobby">
+    <header class="row between"><button class="btn ghost small" id="lobby-leave">Leave</button><span class="muted">Room code</span></header>
+    <button class="code" id="lobby-code" title="Share the invite">----</button>
+    <p class="muted center small">Tap the code to send an invite</p>
+    <div id="lobby-players"></div>
+    <button class="btn ghost" id="lobby-add">Add a computer player</button>
+    <label class="field">Your colour</label><div id="lobby-colors"></div>
+    <div id="lobby-options"></div>
+    <p class="muted center" id="lobby-wait"></p>
+    <button class="btn primary big sticky" id="lobby-start">Start the game</button>
   </div>
-</section>
+</main>
 
 <!-- ============================== GAME ============================== -->
-<section class="screen" id="screen-game">
-  <header class="topbar game-top">
-    <!-- No kebab here any more — see btn-menu in the board tools pill — so the strip
-         is the only thing in this row and gets the whole width to spread the chips
-         across instead of sharing it with a 40px button. -->
-    <div class="score-strip" id="score-strip"></div>
-  </header>
-
-  <!-- The coach in the guided practice game: what to do now, and why. It sits above the
-       board rather than over it, so the board shrinks to fit and nothing is covered. -->
-  <div class="coach" id="coach" hidden>
-    <div class="coach-head">
-      <span class="coach-step" id="coach-step"></span>
-      <button class="coach-fold" id="coach-fold" type="button" aria-label="Hide or show the tip" aria-expanded="true">&ndash;</button>
-    </div>
-    <div class="coach-title" id="coach-title"></div>
-    <div class="coach-text" id="coach-text"></div>
-    <div class="coach-hint" id="coach-hint" hidden></div>
-    <div class="coach-actions">
-      <button class="coach-link" id="coach-exit" type="button">Exit</button>
-      <button class="coach-link" id="coach-skip" type="button" hidden>Skip step</button>
-      <button class="coach-next" id="coach-next" type="button" hidden>Next</button>
-      <button class="coach-next alt" id="coach-keep" type="button" hidden>Keep playing</button>
+<main class="screen" id="screen-game" hidden>
+  <div id="hud-top">
+    <div id="players"></div>
+    <div class="status"><span id="prompt"></span><span id="timer" hidden></span></div>
+    <div class="substatus"><span id="goal"></span><span id="dice-readout" hidden></span></div>
+    <div id="coach" hidden>
+      <small id="coach-step"></small><b id="coach-title"></b><p id="coach-text"></p>
+      <div class="row end"><button class="link" id="coach-exit">Exit</button><button class="link" id="coach-skip">Skip step</button><button class="btn primary small" id="coach-next">Next</button></div>
     </div>
   </div>
 
-  <div class="board-wrap">
-    <canvas id="board-cv"></canvas>
 
-    <!-- The roll, thrown across the board before it settles into the readout in the HUD.
-         A sibling of the canvas rather than a child of .board-hud: that strip is pinned to
-         the top of the board and is what these fly down INTO, and a thing cannot travel to
-         its own container. -->
-    <div class="dice-stage" id="dice-stage" aria-hidden="true" hidden>
-      <div class="tdice" id="tdice"><div class="tdie" id="tdie-a"></div><div class="tdie" id="tdie-b"></div></div>
-      <div class="bigdie" id="bigdie"></div>
+  <div id="dock">
+    <div class="dock-top">
+    <aside id="tools">
+      <button class="icon-btn" id="btn-menu" data-ui="menu" aria-label="Menu"></button>
+      <button class="icon-btn" id="btn-log" data-ui="log" aria-label="Game log"></button>
+      <button class="icon-btn" id="btn-help" data-ui="help" aria-label="How to play"></button>
+      <button class="icon-btn" id="btn-center" data-ui="target" aria-label="Centre the island"></button>
+    </aside>
     </div>
-
-    <!-- What the roll just paid you, held up big and then put away into your hand.
-         Also carries the single card a robber takes, which leaves upward instead. -->
-    <div class="gain-stage" id="gain-stage" aria-hidden="true" hidden></div>
-
-    <!-- The red edge a 7 brings with it. -->
-    <div class="seven-flash" id="seven-flash" aria-hidden="true" hidden></div>
-
-    <!-- The two awards, each a card in its own right, held up when it changes hands. -->
-    <div class="award-stage" id="award-stage" aria-hidden="true" hidden>
-      <div class="award-frame">
-        <img class="award-card" id="award-card" alt="" decoding="async">
-        <div class="award-take" id="award-take">
-          <span class="award-take-line" id="award-take-name"></span>
-          <span class="award-take-line" id="award-take-what"></span>
+    <div id="offers"></div>
+    <div id="confirm" hidden>
+      <span id="confirm-label"></span>
+      <button class="icon-btn no" id="confirm-no" data-ui="close" aria-label="Cancel"></button>
+      <button class="icon-btn yes" id="confirm-yes" data-ui="check" aria-label="Confirm"></button>
+    </div>
+    <div id="tray">
+      <div id="hand"></div>
+      <div id="actions">
+        <div id="builds"></div>
+        <div class="turn">
+          <button class="btn ghost" id="btn-trade" data-ui="trade"><span>Trade</span></button>
+          <button class="btn primary" id="main-action"></button>
         </div>
       </div>
     </div>
-
-    <!-- A completed trade, both hands laid out at once: each trader's name over the
-         cards they gave up, centred over the whole viewport rather than anchored to
-         anything on the board. -->
-    <div class="trade-stage" id="trade-stage" aria-hidden="true" hidden></div>
-    <div class="reaction-stage" id="reaction-stage" aria-hidden="true" hidden></div>
-
-    <!-- A few seconds to take back your own last build — solo only, and only while it
-         is still your own build phase, so there is never a bot move or another
-         player's turn for it to race with. -->
-    <button class="undo-bar" id="undo-bar" hidden>
-      <span id="undo-label"></span>
-      <span class="undo-cta">Undo</span>
-    </button>
-    <div class="board-hud">
-      <div class="board-badge" id="turn-badge"></div>
-      <div class="turn-timer" id="turn-timer" hidden><span id="timer-secs">0</span></div>
-      <div class="dice-float" id="dice-float" hidden>
-        <div class="die" id="die-a">?</div>
-        <div class="die" id="die-b">?</div>
-        <div class="die-eq" aria-hidden="true">=</div>
-        <div class="die die-sum" id="die-sum">?</div>
-      </div>
-    </div>
-    <!-- Three tools behind one button. They are used a few times a game each and sat on
-         the water all of it, so they fold into a vertical pill that opens on a tap — the
-         same shut-is-the-answer idea as the sea picker's swatch.
-
-         Vertical dots for the handle, not the three horizontal lines the log wears: the
-         log is one of the things inside, and a handle wearing its child's icon says the
-         wrong thing about what opens. Vertical dots are already this app's word for
-         "more" — the kebab at the top of every other screen. -->
-    <div class="board-tools" id="board-tools">
-      <div class="board-tools-list" id="board-tools-list">
-        <!-- Furthest from the handle because it is the rarest: once you know the costs you
-             stop opening it, while the log and the recentre stay in use all game. -->
-        <button class="board-fab" id="btn-how-board" aria-label="Build costs">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.4 9.2a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.1-2.6 3.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.4" r="1.15" fill="currentColor"/></svg>
-          <span class="fab-label">How to play</span>
-        </button>
-        <button class="board-fab" id="btn-trade-filter" aria-label="Trade rejection settings" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="m6 6 12 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-          <span class="fab-label">Block</span>
-        </button>
-        <button class="board-fab" id="btn-recenter" aria-label="Recentre board">
-          <svg viewBox="0 0 24 24"><path d="M12 3v3m0 12v3M3 12h3m12 0h3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-          <span class="fab-label">Center Map</span>
-        </button>
-        <!-- Closest to the handle: a reaction is the one thing here worth reaching for
-             more than once a turn. -->
-        <button class="board-fab" id="btn-react" aria-label="Throw a reaction">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.15" fill="currentColor"/><circle cx="15" cy="10" r="1.15" fill="currentColor"/><path d="M8 14.5c1 1.3 2.4 2 4 2s3-.7 4-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span class="fab-label">React</span>
-        </button>
-        <button class="board-fab" id="game-log-btn" aria-label="Game log">
-          <svg viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span class="fab-label">Log</span>
-          <i class="chat-dot log-dot" id="log-dot" hidden></i>
-        </button>
-        <!-- Closest of all: the game menu used to be its own kebab at the top of the
-             screen, squeezed in beside the score strip. Moved here so that row is free
-             for the strip alone, and placed last because Players, Settings and Leave
-             are reached for the most of anything in this pill. A hamburger rather than
-             another set of dots, so the handle you just tapped and the thing it opened
-             do not read as the same icon twice. -->
-        <button class="board-fab" id="btn-menu" aria-label="Menu">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <span class="fab-label">Menu</span>
-        </button>
-      </div>
-      <button class="board-fab board-tools-btn" id="board-tools-btn" aria-label="Board tools" aria-expanded="false" aria-controls="board-tools-list">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.9" fill="currentColor"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/><circle cx="12" cy="19" r="1.9" fill="currentColor"/></svg>
-        <!-- Something new in the log has to still be visible with the log put away,
-             otherwise folding these up quietly hides the one that asks for attention. -->
-        <i class="chat-dot" id="board-tools-dot" hidden></i>
-      </button>
-    </div>
-    <!-- The game's two headline settings, always in view just above the cards. -->
-    <div class="rules-line" id="rules-line" aria-live="off"></div>
-    <button class="goal-btn" id="goal-btn" aria-label="Your secret objective" hidden>🎯</button>
-    <div class="goal-line" id="goal-line" hidden></div>
-    <div class="tile-tip" id="tile-tip" hidden></div>
   </div>
+</main>
 
-  <div class="tray" id="tray">
-    <!-- Trades float above the tray rather than sitting in it. An offer arriving used to
-         push the whole tray up and squeeze the island into a strip; now it covers a bit
-         of water instead, and the board underneath does not move. -->
-    <div class="tray-float" id="tray-float">
-      <div class="trade-asks" id="trade-asks" hidden></div>
-      <div class="trade-offers" id="trade-offers" hidden></div>
-    </div>
-    <div class="trade-want" id="trade-want" hidden></div>
-    <div class="trade-lead" id="give-lead" hidden>I will offer</div>
-    <div class="trade-give-bin" id="trade-give-bin" hidden></div>
-    <div class="hand" id="hand"></div>
-    <div class="trade-bar" id="trade-bar" hidden></div>
-    <div class="actions" id="actions"></div>
-  </div>
-</section>
-
-<!-- The chat button floats above whichever online-room screen is active. -->
-<button class="board-fab chat-float" id="btn-chat" aria-label="Chat" hidden>
-  <svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3v-5.2A8 8 0 0 1 11 4h2a8 8 0 0 1 8 8Z" fill="currentColor"/></svg>
-  <i class="chat-dot" id="chat-dot" hidden></i>
-</button>
-
-<!-- ============================== SHEETS ============================== -->
-<div class="veil" id="veil"></div>
-
-<div class="sheet" id="sheet-dev">
-  <h3 class="sheet-title">Development cards</h3>
-  <div id="dev-buy"></div>
-  <div class="dev-list" id="dev-list"></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-chat">
-  <h3 class="sheet-title">Chat</h3>
-  <div class="chat-log" id="chat-log"></div>
-  <div class="chat-send">
-    <div class="chat-input-wrap">
-      <textarea id="chat-input" class="text-input" maxlength="2000" rows="1"
-                autocomplete="off" autocapitalize="sentences" placeholder="Message the room"></textarea>
-      <div class="chat-mentions" id="chat-mentions" hidden></div>
-    </div>
-    <div class="chat-emoji-wrap">
-      <button class="chat-emoji" id="chat-emoji" type="button" aria-label="Add emoji">😊</button>
-      <div class="emoji-picker" id="chat-emoji-picker" hidden></div>
-    </div>
-    <button class="btn btn-go" id="chat-send">Send</button>
-  </div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-discard">
-  <div class="discard-head">
-    <h3 class="sheet-title" id="discard-title">You need to discard 4 cards</h3>
-    <div class="discard-clock" id="discard-clock"><span id="discard-secs">30</span></div>
-  </div>
-
-  <div class="discard-bin" id="discard-bin"></div>
-
-  <div class="field-label">Your hand <em id="discard-hint">tap a card to move it up</em></div>
-  <div class="discard-hand" id="discard-hand"></div>
-
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="btn-discard"><span class="btn-label">OK</span></button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-steal">
-  <h3 class="sheet-title" id="steal-title">Rob someone</h3>
-  <p class="sheet-sub" id="steal-sub">Take one card at random from a player on that tile.</p>
-  <div class="steal-list" id="steal-list"></div>
-</div>
-
-<div class="sheet" id="sheet-pickres">
-  <h3 class="sheet-title" id="pickres-title">Choose</h3>
-  <p class="sheet-sub" id="pickres-sub"></p>
-  <div class="res-picker" id="pickres-picker"></div>
-  <div class="field-label">Your hand <em id="pickres-hint"></em></div>
-  <div class="discard-hand" id="pickres-hand"></div>
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="btn-pickres"><span class="btn-label">Confirm</span></button>
-    <button class="btn btn-ghost" data-close>Cancel</button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-log">
-  <h3 class="sheet-title">Game log</h3>
-  <!-- Step through one turn at a time, or tap the label to snap back to everything.
-       Only appears once there is more than one turn to step through. -->
-  <div class="log-scrub" id="log-scrub" hidden>
-    <button class="log-scrub-btn" id="log-scrub-prev" aria-label="Previous turn">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <button class="log-scrub-label" id="log-scrub-label">All turns</button>
-    <button class="log-scrub-btn" id="log-scrub-next" aria-label="Next turn">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-  </div>
-  <div class="log-list" id="log-list"></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-players">
-  <h3 class="sheet-title">Players</h3>
-  <div class="player-cards" id="player-cards"></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-trade-filter">
-  <h3 class="sheet-title">Reject trades</h3>
-  <p class="sheet-sub">Choose players whose trade offers should be declined automatically.</p>
-  <div class="trade-filter-list" id="trade-filter-list"></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Done</button></div>
-</div>
-
-<div class="sheet" id="sheet-menu">
-  <h3 class="sheet-title">Menu</h3>
-  <div class="menu-list">
-    <button class="menu-item" id="menu-players"><b>Players</b></button>
-    <button class="menu-item" id="menu-history"><b>Stats &amp; history</b></button>
-    <button class="menu-item" id="menu-profile"><b>Profile and achievements</b></button>
-    <button class="menu-item" id="menu-code"><b>Restore code</b></button>
-    <button class="menu-item" id="menu-pause"><b>Pause game</b></button>
-    <button class="menu-item" id="menu-how"><b>How to Play</b></button>
-    <button class="menu-item" id="menu-settings"><b>Settings</b></button>
-    <button class="menu-item" id="menu-share"><b>Share</b></button>
-    <button class="menu-item" id="menu-debug"><b>Send debug report</b></button>
-    <button class="menu-item" id="menu-about"><b>About</b></button>
-    <button class="menu-item danger" id="menu-leave"><b>Leave game</b></button>
-  </div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-join">
-  <h3 class="sheet-title">Join a room</h3>
-  <p class="sheet-sub">Type the code someone shared with you.</p>
-  <input id="join-code-input" class="text-input" type="text" maxlength="5" autocomplete="off"
-         autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="Room code">
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="join-code-go">Join</button>
-    <button class="btn btn-ghost" data-close>Cancel</button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-leave-confirm">
-  <h3 class="sheet-title">Leave game?</h3>
-  <p class="sheet-sub">Your buildings stay on the board. You can't rejoin this game once you leave.</p>
-  <div class="sheet-actions">
-    <button class="btn btn-danger" id="leave-confirm-yes">Leave game</button>
-    <button class="btn btn-ghost" data-close>Cancel</button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-pause">
-  <h3 class="sheet-title">Pause game</h3>
-  <p class="sheet-sub" id="pause-sub">Pause the game for everyone. It stays paused until you resume it, and chat keeps working.</p>
-  <div class="pause-options" id="pause-options">
-    <button class="btn btn-key" id="pause-start">Pause game</button>
-  </div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-solo">
-  <h3 class="sheet-title">Play Solo</h3>
-  <p class="sheet-sub">Choose your opposition. Bots play by exactly the same rules you do.</p>
-
-  <div class="set-label">Difficulty</div>
-  <div class="seg-row" id="solo-levels">
-    <button class="seg" data-level="easy">Easy</button>
-    <button class="seg on" data-level="medium">Medium</button>
-    <button class="seg" data-level="hard">Hard</button>
-    <button class="seg" data-level="harder">Harder</button>
-    <button class="seg" data-level="hardest">Hardest</button>
-  </div>
-  <p class="hint" id="solo-blurb"></p>
-
-  <div class="opt-group">The island</div>
-
-  <div class="opt-row col">
-    <div class="seg-row grid2">
-      <button class="seg on" data-solo-layout="classic">Classic &middot; 19</button>
-      <button class="seg" data-solo-layout="expansion">Expansion &middot; 30</button>
-      <button class="seg" data-solo-layout="newfoundland">Newfoundland &middot; 55</button>
-      <button class="seg" data-solo-layout="dynamic">Dynamic</button>
-    </div>
-    <div class="seg-row sub" id="solo-dyn-size-row" hidden>
-      <button class="seg" data-solo-dynsize="30">30</button>
-      <button class="seg" data-solo-dynsize="41">41</button>
-      <button class="seg" data-solo-dynsize="52">52</button>
-    </div>
-    <em class="opt-note" id="solo-layout-blurb"></em>
-  </div>
-
-  <div class="opt-row col">
-    <span class="opt-l">Mystery Tiles</span>
-    <div class="seg-row">
-      <button class="seg on" data-solo-fog="off">Off</button>
-      <button class="seg" data-solo-fog="on">On</button>
-    </div>
-    <em class="opt-note" id="solo-fog-blurb">Every tile shown from the start.</em>
-  </div>
-
-  <div class="opt-row col">
-    <div class="sea-row" id="solo-sea-row"></div>
-  </div>
-
-  <div class="opt-group">The game</div>
-
-  <div class="opt-row col">
-    <span class="opt-l">Random events</span>
-    <div class="seg-row">
-      <button class="seg on" data-solo-events="off">Off</button>
-      <button class="seg" data-solo-events="on">On</button>
-    </div>
-    <em class="opt-note" id="solo-events-blurb">Just the dice.</em>
-  </div>
-
-  <div class="opt-row col">
-    <span class="opt-l">Secret objectives</span>
-    <div class="seg-row">
-      <button class="seg on" data-solo-goals="off">Off</button>
-      <button class="seg" data-solo-goals="on">On</button>
-    </div>
-    <em class="opt-note" id="solo-goals-blurb">Everyone plays for points in the open.</em>
-  </div>
-
-  <div class="opt-row col">
-    <span class="opt-l">Challenge <small>(optional, earns bonus XP)</small></span>
-    <div class="seg-row wrap" id="solo-challenges"></div>
-    <em class="opt-note" id="solo-challenge-blurb">Play it your way.</em>
-  </div>
-
-  <button class="speed-btn" id="solo-speed-btn" type="button">
-    <b>&#9889; Speed mode</b><span>8 points to win &middot; 15 second turns</span>
-  </button>
-
-  <div class="opt-row col">
-    <span class="opt-l">Turn timer</span>
-    <div class="seg-row">
-      <button class="seg on" data-solo-timer="0">Off</button>
-      <button class="seg" data-solo-timer="15">15s</button>
-      <button class="seg" data-solo-timer="30">30s</button>
-      <button class="seg" data-solo-timer="45">45s</button>
-      <button class="seg" data-solo-timer="60">60s</button>
-    </div>
-    <em class="opt-note" id="solo-timer-blurb"></em>
-  </div>
-
-  <div class="opt-row col">
-    <span class="opt-l">Rolling a 7</span>
-    <div class="seg-row">
-      <button class="seg on" data-solo-robber="on">Discard</button>
-      <button class="seg" data-solo-robber="off">No Discard</button>
-    </div>
-    <em class="opt-note" id="solo-robber-blurb"></em>
-  </div>
-
-
-  <!-- Three numbers of the same shape, on one row instead of three. The discard limit
-       hides itself when a seven takes a card instead of emptying hands, and the row
-       reflows to two rather than leaving a hole. -->
-  <div class="opt-pair three">
-    <div class="opt-cell">
-      <span class="opt-l">Opponents</span>
-      <div class="stepper">
-        <button class="step-b" data-solo="bots" data-step="-1">&minus;</button>
-        <span class="step-v" id="solo-bots">3</span>
-        <button class="step-b" data-solo="bots" data-step="1">+</button>
-      </div>
-    </div>
-    <div class="opt-cell">
-      <span class="opt-l">Points</span>
-      <div class="stepper">
-        <button class="step-b" data-solo="target" data-step="-1">&minus;</button>
-        <span class="step-v" id="solo-target">10</span>
-        <button class="step-b" data-solo="target" data-step="1">+</button>
-      </div>
-    </div>
-    <div class="opt-cell wide" id="solo-discard-row">
-      <span class="opt-l">Discard at <b class="slide-v" id="solo-discard">7</b> cards</span>
-      <input type="range" class="slide" id="solo-discard-slider" min="7" max="20" step="1" value="7" aria-label="Discard limit">
-    </div>
-  </div>
-
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="btn-solo-start"><span class="btn-label">Start Game</span></button>
-    <button class="btn btn-ghost" data-close>Cancel</button>
-  </div>
-</div>
-
-<!-- The costs on their own. The full How to Play is nine paragraphs and is the right
-     answer to "how does this game work"; mid-game the question is only ever "what does a
-     city cost", and nine paragraphs is the wrong shape of answer to that. Same grid, same
-     source, opened from the board. -->
-<div class="sheet" id="sheet-react">
-  <h3 class="sheet-title">React</h3>
-  <div class="react-grid" id="react-grid"></div>
-</div>
-
-<div class="sheet" id="sheet-costs">
-  <h3 class="sheet-title">Build costs</h3>
-  <div class="how-costs" id="costs-grid"></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-tutorial-offer">
-  <h3 class="sheet-title">New to HexColony?</h3>
-  <div class="how-body">
-    <p>Take a five-minute guided game against a friendly bot. You will place settlements,
-      roll, collect cards, build, and meet the robber, and the coach explains each step and
-      why a move is not allowed. You can find it again any time on the home screen.</p>
-  </div>
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="tutorial-offer-yes">Show me how</button>
-    <button class="btn btn-ghost" id="tutorial-offer-no">Not now</button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-how">
-  <h3 class="sheet-title">How to Play</h3>
-  <div class="how-body">
-    <p><b>Goal.</b> Be the first to <span id="how-target">10</span> victory points. Settlements are worth 1,
-      cities 2, and the Longest Road and Largest Army cards are worth 2 each.</p>
-
-    <div class="how-costs" id="how-costs"></div>
-
-    <p><b>Setup.</b> Everyone places a settlement and a road down the table, then back up
-      again. Your <i>second</i> settlement pays out its surrounding tiles straight away, so
-      pick it for what you need, not just for what looks pretty.</p>
-
-    <p><b>Each turn.</b> Roll the dice. Every tile showing that number pays its owners —
-      one card per settlement, two per city. Then build, buy, and trade as much as you
-      like before ending your turn.</p>
-
-    <p><b>Rolling a 7.</b> Nobody produces. Anyone holding more than
-      <span id="how-discard">7</span> cards throws half away, then you move the robber onto
-      a tile and steal a card from someone built on it. That tile pays nobody until the
-      robber moves on.</p>
-
-    <p><b>Playing without the robber.</b> The host can switch it off before the game
-      starts. Then a 7 costs nobody their cards &mdash; there is no discard at all
-      &mdash; and instead of moving the robber you simply take one card at random from
-      any player you like. No tile is ever blocked.</p>
-
-    <p><b>Trading.</b> Four of a kind gets you any one card from the bank. Standing on a
-      generic port makes that three, and a matching two-for-one port makes it two. You can
-      also offer a swap to the table on your own turn. At the bank you can put in a whole
-      basket at once — six wood through a 2:1 port buys three cards, and they can be three
-      different ones.</p>
-
-    <p><b>Building.</b> On your turn everywhere you can afford to build lights up on its
-      own — edges for roads, empty corners for settlements, and a gold ring around your
-      own settlements that can become cities. Just tap the board. Costs are listed below,
-      and how many pieces everyone has left is on their card under Players.</p>
-
-    <p><b>Development cards.</b> Buy and play them from <b>Cards</b>. Knights move the
-      robber and count toward Largest Army (three or more). There are also road building,
-      year of plenty and monopoly cards, plus five hidden victory points. A card bought
-      this turn can't be played until your next one.</p>
-  </div>
-  <div class="sheet-actions"><button class="btn btn-key" data-close><span class="btn-label">Got it</span></button></div>
-</div>
-
-<div class="sheet" id="sheet-settings">
-  <h3 class="sheet-title">Settings</h3>
-  <div class="toggle-row"><span>Sound effects</span><button class="tog" data-tog="sound"><i></i></button></div>
-  <div class="toggle-row"><span>Haptics<em>Buzz when it's your turn</em></span><button class="tog" data-tog="haptics"><i></i></button></div>
-  <div class="toggle-row"><span>Keep screen awake</span><button class="tog" data-tog="awake"><i></i></button></div>
-  <div class="toggle-row"><span>Spin houses and cities<em>Animate your buildings during your turn</em></span><button class="tog" data-tog="spin"><i></i></button></div>
-  <div class="toggle-row"><span>Board effects<em>Shading, smoke, flags, light on the roads, icons when you're paid</em></span><button class="tog" data-tog="fx"><i></i></button></div>
-  <div class="toggle-row"><span>Day and night<em>The light changes as the game goes on</em></span><button class="tog" data-tog="daynight"><i></i></button></div>
-  <div class="toggle-row"><span>Camera swing<em>Glide to the robber when it moves</em></span><button class="tog" data-tog="swing"><i></i></button></div>
-  <div class="set-label">Style</div>
-  <div class="skin-block"><span class="opt-l">Dice</span><div class="skin-row" id="skin-dice"></div></div>
-  <div class="skin-block"><span class="opt-l">Pieces</span><div class="skin-row" id="skin-piece"></div></div>
-  <div class="skin-block"><span class="opt-l">Robber</span><div class="skin-row" id="skin-robber"></div></div>
-  <p class="hint" id="skin-hint"></p>
-  <div class="set-label">About</div>
-  <p class="about-p">HexColony is an independent game inspired by the classic island-trading
-    board game. Every tile, token, port and piece on screen is unique.</p>
-  <p class="about-p ver" id="ver-about"></p>
-  <div class="sheet-actions">
-    <button class="btn btn-ghost" id="btn-refresh">Check for update</button>
-    <button class="btn btn-key" data-close><span class="btn-label">Done</span></button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-over">
-  <h3 class="sheet-title" id="over-title">Winner</h3>
-  <div class="over-hero" id="over-hero"></div>
-  <div class="final-table" id="final-table"></div>
-  <div class="award-box" id="over-award" hidden></div>
-  <div class="over-facts" id="over-facts" hidden></div>
-  <p class="hint" id="rematch-status" hidden></p>
-  <div class="sheet-actions">
-    <button class="btn btn-key" id="btn-again"><span class="btn-label">Play again</span></button>
-    <button class="btn btn-ghost" id="btn-again-now" hidden>Play now</button>
-    <button class="btn btn-ghost" id="btn-replay">Replay and graph</button>
-    <button class="btn btn-ghost" id="btn-recap">Share recap</button>
-    <button class="btn btn-ghost" id="btn-home">Back to the start</button>
-  </div>
-</div>
-
-<!-- ============================== KEBAB ============================== -->
-<div class="kebab-wrap" id="kebab-wrap" hidden>
-  <button class="kebab-btn" id="btn-kebab" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <circle cx="12" cy="5" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="12" cy="19" r="1.9"/>
-    </svg>
-  </button>
-  <div class="kebab-menu" id="kebab-menu" hidden role="menu">
-    <button id="kebab-refresh" role="menuitem"><span>&#128260;</span>Refresh</button>
-    <button id="kebab-history" role="menuitem"><span>🏆</span>Stats &amp; history</button>
-    <button id="kebab-profile" role="menuitem"><span>⭐</span>Profile</button>
-    <button id="kebab-code" role="menuitem"><span>🔑</span>Restore code</button>
-    <button id="kebab-share" role="menuitem"><span>&#128228;</span>Share</button>
-    <button id="kebab-about" role="menuitem"><span>&#8505;&#65039;</span>About</button>
-    <!-- Only shown on the landing page, and only once Realtime Database is actually
-         configured for this project — see RTDB_READY in fb.js. Whoever creates a room
-         picks its database; everyone who joins by code just plays, whichever one it
-         turned out to be. -->
-    <button id="kebab-database" role="menuitem" hidden><span>&#128190;</span>Database: <b id="kebab-database-val">Firestore</b></button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-history">
-  <h3 class="sheet-title">Stats &amp; history</h3>
-  <div class="my-stats" id="my-stats"></div>
-  <div class="history-summary" id="history-summary"></div>
-  <div class="history-list" id="history-list"></div>
-  <div class="history-detail" id="history-detail" hidden></div>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-replay">
-  <h3 class="sheet-title">Game replay</h3>
-  <p class="sheet-sub" id="replay-sub"></p>
-  <canvas class="replay-cv" id="replay-board"></canvas>
-  <div class="replay-controls">
-    <button class="btn btn-ghost" id="replay-play">Play</button>
-    <input type="range" id="replay-scrub" min="0" max="0" step="1" value="0" aria-label="Replay position">
-    <span id="replay-count"></span>
-  </div>
-  <div class="stat-legend" id="replay-legend"></div>
-  <div class="history-heading detail-gap">Points over time</div>
-  <canvas class="replay-cv" id="replay-graph"></canvas>
-  <div class="history-heading detail-gap">Dice luck</div>
-  <div id="replay-luck"></div>
-  <p class="hint">Luck compares the cards the dice paid a player with what they should have paid on average for what that player had built at the time. The robber is accounted for, so it measures the dice alone.</p>
-  <div class="sheet-actions"><button class="btn btn-ghost" id="replay-close">Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-profile">
-  <h3 class="sheet-title">Profile</h3>
-  <div class="prof-head">
-    <div class="prof-level" id="prof-level">1</div>
-    <div class="prof-xp">
-      <b id="prof-title">Level 1</b>
-      <div class="xp-bar"><i id="prof-bar"></i></div>
-      <small id="prof-xp"></small>
-    </div>
-  </div>
-  <div class="prof-stats" id="prof-stats"></div>
-  <div class="history-heading detail-gap">Achievements <span id="prof-ach-count"></span></div>
-  <div class="ach-grid" id="prof-ach"></div>
-  <div class="history-heading detail-gap">Rewards by level</div>
-  <div class="rw-list" id="prof-rewards"></div>
-  <div class="history-heading detail-gap">Solo challenges</div>
-  <div class="ach-grid" id="prof-ch"></div>
-  <div class="history-heading detail-gap">Keep your progress safe</div>
-  <p class="hint">Your level, achievements and history are saved online under this secret code. If you change phone or reinstall, enter it under Restore. Keep it private: anyone with it can load your profile.</p>
-  <div class="bk-code" id="bk-code">&hellip;</div>
-  <div class="bk-row">
-    <button class="btn btn-ghost" id="bk-copy">Copy code</button>
-    <button class="btn btn-ghost" id="bk-share">Share</button>
-    <button class="btn btn-ghost" id="bk-email">Email it to me</button>
-  </div>
-  <p class="hint" id="bk-status"></p>
-  <div class="bk-row">
-    <input class="bk-input" id="bk-input" placeholder="Restore code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24">
-    <button class="btn btn-ghost" id="bk-restore">Restore</button>
-  </div>
-  <div class="bk-row">
-    <button class="btn btn-ghost" id="bk-export">Save to a file</button>
-    <button class="btn btn-ghost" id="bk-import">Load from a file</button>
-    <input type="file" id="bk-file" accept="application/json,.json" hidden>
-  </div>
-  <p class="hint">Levels and unlocks are stored on your device and in this backup. Levels are not checked against anything, so keep it honest.</p>
-  <div class="sheet-actions"><button class="btn btn-ghost" data-close>Close</button></div>
-</div>
-
-<div class="sheet" id="sheet-colour">
-  <h3 class="sheet-title">Your colour</h3>
-  <p class="sheet-sub" id="colour-sub"></p>
-  <div class="colour-grid" id="colour-grid"></div>
-  <div class="sheet-actions">
-    <button class="btn btn-ghost" id="colour-close" data-close>Close</button>
-    <button class="btn btn-ghost" id="colour-back">Back</button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-stuck">
-  <h3 class="sheet-title">The update isn't taking</h3>
-  <p class="sheet-sub">You're on v<b id="stuck-have"></b> and v<b id="stuck-want"></b> is
-    out. The app has cleared everything it is allowed to clear, so something outside it
-    is still handing back the old files.</p>
-  <ol class="how-list">
-    <li>Close HexColony completely — swipe it out of your recent apps, not just back to
-      the home screen.</li>
-    <li>Open it again. That is usually enough.</li>
-    <li>Still stuck? Open <b>androidbill.github.io/hexcolony</b> in a browser tab and pull
-      down to reload. The browser and the installed app share the same storage, so
-      clearing it in one clears it for both.</li>
-  </ol>
-  <div class="how-note">
-    Nothing is lost either way — games live on the server, and solo games are saved
-    separately.
-  </div>
-  <div class="sheet-actions">
-    <button class="btn btn-key" data-close><span class="btn-label">Got it</span></button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-ios-install">
-  <h3 class="sheet-title">Add to Home Screen</h3>
-  <p class="sheet-sub">iPhones and iPads cannot be prompted automatically — Safari only
-    installs an app when you ask it to. It takes two taps.</p>
-  <ol class="how-list">
-    <li>Tap the <b>Share</b> button in Safari's toolbar — the square with an arrow
-      coming out of the top.</li>
-    <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
-  </ol>
-  <div class="how-note">
-    It then opens like any other app: full screen, its own icon, and it keeps working
-    on a bad connection. Solo games work with no connection at all.
-  </div>
-  <div class="sheet-actions">
-    <button class="btn btn-key" data-close><span class="btn-label">Got it</span></button>
-  </div>
-</div>
-
-<div class="sheet" id="sheet-about">
-  <div class="about-hero">
-    <img class="about-icon" src="icons/icon-192.png" width="96" height="96" alt="">
-    <h3 class="about-name">HexColony</h3>
-    <p class="about-ver" id="about-version"></p>
-    <p class="about-credit">Created by: Bill Parsons</p>
-  </div>
-  <div class="sheet-actions">
-    <button class="btn btn-key" data-close><span class="btn-label">Close</span></button>
-  </div>
-</div>
-
-<!-- ============================== CHROME ============================== -->
-<div class="conn-badge" id="conn-badge" hidden>Reconnecting…</div>
-<div class="confetti" id="confetti" hidden aria-hidden="true"></div>
-<canvas class="fireworks" id="fireworks" hidden aria-hidden="true"></canvas>
-<!-- Outside the game screen on purpose: that screen is its own stacking layer, below the sheets,
-     and a bought card has to show in front of the card shop. -->
-<div class="dev-stage" id="dev-stage" aria-hidden="true" hidden></div>
-<div class="shoutout" id="shoutout" hidden aria-hidden="true">
-  <div class="shoutout-card" id="shoutout-card"></div>
-</div>
-<div class="toast" id="toast"></div>
-
-<div class="banner" id="update-banner">
-  <span>A new version is ready.</span>
-  <button id="banner-refresh">Refresh</button>
-  <button class="banner-x" onclick="this.parentElement.classList.remove('show')">&#10005;</button>
-</div>
-<div class="banner" id="install-banner">
-  <span id="install-text">Install HexColony</span>
-  <button id="btn-install">Install</button>
-  <button class="banner-x" id="install-dismiss" aria-label="Not now">&#10005;</button>
-</div>
-
-<script src="iro.min.js?v=2026.11.21.01"></script>
-<script type="module" src="app.js?v=2026.11.21.01"></script>
+<div id="toasts" aria-live="polite"></div>
+<noscript>HexColony needs JavaScript.</noscript>
+<script type="module" src="js/main.js?v=2026.12.26.01"></script>
 </body>
 </html>

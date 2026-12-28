@@ -772,3 +772,87 @@ export function boat(sailColor) {
   g.add(sail);
   return g;
 }
+
+/** A skull and crossbones on the owner's colour. */
+function jollyRoger(color) {
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 80;
+  const x = c.getContext('2d');
+  x.fillStyle = color;
+  x.fillRect(0, 0, 128, 80);
+  const c3 = new THREE.Color(color);
+  const ink = c3.r * 0.3 + c3.g * 0.6 + c3.b * 0.1 > 0.4 ? '#111111' : '#ffffff';
+  x.strokeStyle = x.fillStyle = ink;
+  x.lineWidth = 9;
+  x.lineCap = 'round';
+  x.beginPath(); x.moveTo(38, 46); x.lineTo(90, 70); x.moveTo(90, 46); x.lineTo(38, 70); x.stroke();
+  x.beginPath(); x.arc(64, 30, 21, 0, TAU); x.fill();
+  x.fillRect(52, 42, 24, 14);
+  x.fillStyle = color;
+  for (const dx of [-9, 9]) { x.beginPath(); x.arc(64 + dx, 30, 6.5, 0, TAU); x.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/** A billowing square sail, `w` wide and `h` tall. */
+function sail(w, h, color) {
+  const g = new THREE.PlaneGeometry(w, h, 6, 4).toNonIndexed();
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = (p.getX(i) / w) * 2, v = (p.getY(i) / h) * 2;
+    p.setZ(i, (1 - u * u * 0.8) * (1 - v * v * 0.6) * w * 0.2);
+  }
+  g.computeVertexNormals();
+  return mesh(g, mat(color, { side: THREE.DoubleSide, roughness: 1, emissive: color, emissiveIntensity: 0.22 }));
+}
+
+/** The ship that takes over a harbour once someone builds on it. Flies `color`. */
+export function pirateShip(color) {
+  const g = new THREE.Group();
+  const wood = mat('#4a2408'), deck = mat('#c98a3c'), trim = mat('#ffc531', { metalness: 0.3, roughness: 0.4 });
+  const add = (geometry, m, x, y, z = 0) => { const o = mesh(geometry, m, x, y, z); g.add(o); return o; };
+  // Hull, raised stern and pointed bow.
+  add(box(0.3, 0.075, 0.15), wood, 0, 0.05);
+  add(box(0.3, 0.012, 0.13), deck, 0, 0.093);
+  add(box(0.32, 0.014, 0.162), trim, 0, 0.078);
+  add(box(0.1, 0.12, 0.155), wood, -0.175, 0.092);
+  add(box(0.11, 0.014, 0.165), trim, -0.175, 0.157);
+  for (const z of [-0.045, 0, 0.045]) add(box(0.012, 0.028, 0.024), mat('#ffe27a', { emissive: '#ffcc44', emissiveIntensity: 1 }), -0.228, 0.11, z);
+  const bow = add(cone(0.0755, 0.13, 4), wood, 0.213, 0.058);
+  bow.rotation.z = -Math.PI / 2;
+  bow.scale.z = 1.35;
+  const sprit = add(cyl(0.007, 0.007, 0.16, 5), wood, 0.28, 0.13);
+  sprit.rotation.z = -1.05;
+  // Cannons down both sides.
+  for (const x of [-0.08, 0.01, 0.1]) {
+    for (const z of [-0.082, 0.082]) {
+      const gun = add(cyl(0.011, 0.014, 0.035, 6), mat('#15171d'), x, 0.05, z);
+      gun.rotation.x = Math.PI / 2;
+    }
+  }
+  // Two masts, their yards turned so the sails show from any side.
+  for (const [x, height, width] of [[0.075, 0.37, 0.2], [-0.085, 0.43, 0.23]]) {
+    add(cyl(0.009, 0.012, height + (x < 0 ? 0.11 : 0), 6), wood, x, 0.09 + (height + (x < 0 ? 0.11 : 0)) / 2);
+    const rig = new THREE.Group();
+    rig.position.x = x;
+    rig.rotation.y = Math.PI / 2 - 0.75;
+    for (const [y, h, w] of [[0.09 + height * 0.42, height * 0.36, width], [0.09 + height * 0.77, height * 0.24, width * 0.72]]) {
+      const cloth = sail(w, h, color);
+      cloth.position.set(0, y, 0.012);
+      const yard = mesh(cyl(0.006, 0.006, w * 1.08, 5), wood, 0, y + h / 2, 0.012);
+      yard.rotation.z = Math.PI / 2;
+      rig.add(cloth, yard);
+    }
+    g.add(rig);
+  }
+  const flag = new THREE.Group();
+  flag.position.set(-0.085, 0.57, 0);
+  const cloth = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.125), new THREE.MeshBasicMaterial({ map: jollyRoger(color), side: THREE.DoubleSide, toneMapped: false }));
+  cloth.position.x = 0.105;
+  flag.add(cloth);
+  g.add(flag);
+  add(ico(0.014), trim, -0.085, 0.642);
+  g.userData.flag = flag;
+  return g;
+}

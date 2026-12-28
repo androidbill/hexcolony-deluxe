@@ -255,6 +255,7 @@ export class Board3D {
 
     this.disposeGroup(this.island);
     this.animated = [];
+    this.harbours = [];
     this.numberDiscs.clear();
     const seen = game?.fog ? new Set(game.discovered) : null;
 
@@ -349,24 +350,54 @@ export class Board3D {
       this.island.add(pier);
     }
 
-    const ship = M.boat(VIVID_RES[p.kind]);
-    ship.position.set(px + out.x * 0.12, 0.03, pz + out.y * 0.12);
-    ship.rotation.y = -Math.atan2(out.y, out.x) + Math.PI / 2;
-    ship.userData.bob = { phase: p.edge };
-    this.island.add(ship);
-    this.animated.push(ship);
-
     const badge = new THREE.Sprite(new THREE.SpriteMaterial({ map: portTexture(p.kind), depthTest: false, toneMapped: false }));
     badge.position.set(px, 0.78, pz);
     badge.scale.setScalar(0.56);
     badge.renderOrder = 4;
     this.island.add(badge);
+
+    const harbour = { p, out, px, pz, badge, ship: null, holder: undefined };
+    this.harbours.push(harbour);
+    this.moor(harbour, null);
+  }
+
+  /** Put the right vessel in a harbour: a little boat, or the holder's pirate ship. */
+  moor(h, color, animate = false) {
+    if (h.holder === color) return;
+    h.holder = color;
+    if (h.ship) {
+      this.animated.splice(this.animated.indexOf(h.ship), 1);
+      this.island.remove(h.ship);
+      h.ship.traverse((o) => {
+        if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+        if (o.material?.isMeshBasicMaterial) { o.material.map?.dispose(); o.material.dispose(); }
+      });
+    }
+    const ship = h.ship = color ? M.pirateShip(color) : M.boat(VIVID_RES[h.p.kind]);
+    const reach = color ? 0.3 : 0.12;
+    ship.position.set(h.px + h.out.x * reach, 0.03, h.pz + h.out.y * reach);
+    ship.rotation.y = -Math.atan2(h.out.y, h.out.x) + Math.PI / 2;
+    ship.userData.bob = { phase: h.p.edge };
+    const size = color ? 2 : 1;
+    ship.scale.setScalar(size);
+    h.badge.position.y = color ? 1.95 : 0.78;     // clear of the masts and flag
+    this.island.add(ship);
+    this.animated.push(ship);
+    if (color && animate) {
+      this.puff(new THREE.Vector3(ship.position.x, 0.1, ship.position.z), '#ffffff', 14);
+      this.tween(0.7, (k) => ship.scale.setScalar(size * Math.max(0.01, backOut(k))));
+    }
   }
 
   // ------------------------------------------------------------ game state
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
     this.setLava(game.burnt);
+    for (const h of this.harbours || []) {
+      // Neighbouring corners can't both be built on, so a harbour has one holder at most.
+      const b = game.bldg[h.p.a] || game.bldg[h.p.b];
+      this.moor(h, b ? vivid(colorOf(b.p)) : null, animate);
+    }
     const want = new Map();
     for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, `${b.t}${vivid(colorOf(b.p))}`);
     for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, `r${vivid(colorOf(p))}`);
@@ -799,6 +830,7 @@ export class Board3D {
         o.position.y = 0.03 + Math.sin(t * 1.4 + u.bob.phase) * 0.018;
         o.rotation.z = Math.sin(t * 1.1 + u.bob.phase) * 0.05;
       }
+      if (u.flag) u.flag.rotation.y = Math.sin(t * 3.1 + u.bob.phase) * 0.35 - 0.3;
       if (u.drift) o.position.y = u.drift.y + Math.sin(t * 0.8 + u.drift.phase) * 0.03;
       if (u.smoke) {
         for (const p of o.children) {

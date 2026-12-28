@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three/three.module.min.js';
 import { HEXES, VERTS, EDGES, edgeOutward, pips, isRed } from '../board.js';
 import * as M from './models.js';
+import { longestTrail, runWindow, drawArmyColours, SWEEP_SECONDS, FADE_SECONDS, HOIST_SECONDS } from './awards.js';
 import { look as cosmetics } from './content.js';
 import { RES_ICON, RES_COLOR } from './icons.js';
 
@@ -143,6 +144,57 @@ const WATER_FRAG = `
     #include <colorspace_fragment>
   }`;
 
+const LIGHT_VERT = `
+  attribute float along;
+  attribute float across;
+  varying float vAlong, vAcross;
+  void main() {
+    vAlong = along; vAcross = across;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }`;
+const LIGHT_FRAG = `
+  uniform vec3 uColor;
+  uniform float uFrom, uTo, uSweep, uFade;
+  varying float vAlong, vAcross;
+  void main() {
+    float run = smoothstep(uFrom - 0.08, uFrom + 0.12, vAlong) * (1.0 - smoothstep(uTo - 0.08, uTo + 0.04, vAlong));
+    float wash = (1.0 - smoothstep(uSweep - 0.05, uSweep + 0.05, vAlong)) * uFade;
+    float core = 1.0 - smoothstep(0.34, 0.52, abs(vAcross));
+    float halo = (1.0 - abs(vAcross)) * 0.8;
+    float alpha = max(run, wash) * mix(halo, 0.95, core);
+    if (alpha < 0.01) discard;
+    gl_FragColor = vec4(mix(uColor, vec3(1.0), core), alpha);
+    #include <colorspace_fragment>
+  }`;
+
+/** A flat strip along a run of vertices, mitred at the bends, that knows how far along it each point is. */
+function ribbon(verts, width) {
+  const pts = verts.map((v) => [VERTS[v].x, VERTS[v].y]);
+  const unit = (x, z) => { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+  const pos = [], along = [], across = [], index = [];
+  let total = 0;
+  pts.forEach(([x, z], i) => {
+    const before = i ? unit(x - pts[i - 1][0], z - pts[i - 1][1]) : null;
+    const after = i < pts.length - 1 ? unit(pts[i + 1][0] - x, pts[i + 1][1] - z) : null;
+    if (i) total += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
+    const [tx, tz] = unit((before?.[0] || 0) + (after?.[0] || 0), (before?.[1] || 0) + (after?.[1] || 0));
+    const seg = after || before;
+    const reach = width / 2 / Math.max(0.5, tx * seg[0] + tz * seg[1]);
+    for (const side of [-1, 1]) {
+      pos.push(x - tz * reach * side, 0, z + tx * reach * side);
+      along.push(total);
+      across.push(side);
+    }
+    if (i) { const a = i * 2 - 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
+  g.setAttribute('across', new THREE.Float32BufferAttribute(across, 1));
+  g.setIndex(index);
+  return { geometry: g, total };
+}
+
 export class Board3D {
   constructor(canvas) {
     this.canvas = canvas;
@@ -225,6 +277,68 @@ export class Board3D {
     else { u.uShallow.value.setRGB(0, 0.68, 0.9); u.uMid.value.setRGB(0, 0.22, 0.85); u.uDeep.value.setRGB(0, 0.07, 0.48); }
     M.outlineMat.color.set(cosmetics.rim.color);
     this.boardKey = '';
+  }
+
+  /** The running light on the Longest Road, and a wash down it when it changes hands. */
+  lightRoad(game, colorOf, animate) {
+    const pid = game.award?.road || null;
+    const verts = pid ? longestTrail(game, pid) : null;
+    const key = verts ? `${pid}|${verts.join('.')}|${colorOf(pid)}` : '';
+    const taken = animate && pid && pid !== this.roadHolder;
+    this.roadHolder = pid;
+    if (key === this.roadKey) return;
+    this.roadKey = key;
+    const old = this.roadLight;
+    if (old) { this.fx.remove(old.mesh); old.mesh.geometry.dispose(); old.mesh.material.dispose(); }
+    this.roadLight = null;
+    if (!verts) return;
+    const { geometry, total } = ribbon(verts, 0.24);
+    const material = new THREE.ShaderMaterial({
+      vertexShader: LIGHT_VERT, fragmentShader: LIGHT_FRAG,
+      transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: {
+        uColor: { value: new THREE.Color(vivid(colorOf(pid))).lerp(new THREE.Color('#ffffff'), 0.45) },
+        uFrom: { value: 0 }, uTo: { value: 0 }, uSweep: { value: -1 }, uFade: { value: 0 },
+      },
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.y = Y + 0.12;
+    mesh.renderOrder = 1;
+    this.fx.add(mesh);
+    this.roadLight = { mesh, total, sweptAt: taken ? this.time : old?.sweptAt ?? -100 };
+  }
+
+  /** Flags over every building of whoever holds the Largest Army, run up when they first appear. */
+  hoist(game, colorOf, animate) {
+    const pid = game.award?.army || null;
+    const color = pid ? vivid(colorOf(pid)) : null;
+    const want = new Map();
+    for (const [v, b] of Object.entries(game.bldg)) if (b.p === pid) want.set(v, `${b.t}${color}`);
+    this.flags ||= new Map();
+    for (const [v, f] of this.flags) {
+      if (want.get(v) === f.sig) continue;
+      this.fx.remove(f.group);
+      f.cloth.geometry.dispose(); f.cloth.material.map.dispose(); f.cloth.material.dispose();
+      this.flags.delete(v);
+    }
+    for (const [v, sig] of want) {
+      if (this.flags.has(v)) continue;
+      const city = sig[0] === 'c';
+      const foot = city ? 0.3 : 0.2, top = city ? 1.12 : 0.92;
+      const group = new THREE.Group();
+      group.position.set(VERTS[v].x + (city ? 0.15 : 0.09), Y, VERTS[v].y);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, top - foot, 6), M.mat('#f4f1e6'));
+      pole.position.y = (top + foot) / 2;
+      const knob = new THREE.Mesh(new THREE.IcosahedronGeometry(0.028, 1), M.mat('#ffc531', { emissive: '#7a5200' }));
+      knob.position.y = top + 0.015;
+      const map = canvasTex(192, 128, (x, w, h) => drawArmyColours(x, w, h, color));
+      const geometry = new THREE.PlaneGeometry(0.39, 0.26);
+      geometry.translate(0.195, -0.13, 0);             // hangs from the pole, by its top corner
+      const cloth = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide, toneMapped: false }));
+      group.add(pole, knob, cloth);
+      this.fx.add(group);
+      this.flags.set(v, { sig, group, cloth, from: foot + 0.26, top, born: animate ? this.time : -100, phase: Number(v) });
+    }
   }
 
   /** A quick push in and back, for big moments. */
@@ -324,6 +438,8 @@ export class Board3D {
     this.sun.shadow.camera.updateProjectionMatrix();
 
     if (fresh) {
+      this.lightRoad({ roads: {}, bldg: {} });
+      this.hoist({ bldg: {} });
       this.disposeGroup(this.pieces);
       this.pieceMap.clear();
       this.marksKey = '';
@@ -393,6 +509,8 @@ export class Board3D {
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
     this.setLava(game.burnt);
+    this.lightRoad(game, colorOf, animate);
+    this.hoist(game, colorOf, animate);
     for (const h of this.harbours || []) {
       // Neighbouring corners can't both be built on, so a harbour has one holder at most.
       const b = game.bldg[h.p.a] || game.bldg[h.p.b];
@@ -818,6 +936,18 @@ export class Board3D {
       if (k >= 1) { this.tweens.splice(i--, 1); w.done?.(); }
     }
     this.water.material.uniforms.uTime.value = t;
+    for (const f of this.flags?.values() || []) {
+      const up = easeOut(Math.min(1, Math.max(0, t - f.born) / HOIST_SECONDS));
+      f.cloth.position.y = f.from + (f.top - f.from) * up;
+      f.cloth.rotation.y = Math.sin(t * 3.4 + f.phase) * 0.3 - 0.15;
+    }
+    if (this.roadLight) {
+      const { mesh, total, sweptAt } = this.roadLight, u = mesh.material.uniforms;
+      [u.uFrom.value, u.uTo.value] = runWindow(t, total);
+      const since = t - sweptAt;
+      u.uSweep.value = (1 - (1 - Math.min(1, since / SWEEP_SECONDS)) ** 3) * total;
+      u.uFade.value = Math.max(0, Math.min(1, 1 - (since - SWEEP_SECONDS) / FADE_SECONDS));
+    }
     M.wind.value = t;
     for (const o of this.animated) {
       const u = o.userData;

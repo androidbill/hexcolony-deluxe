@@ -5,6 +5,7 @@
 import { HEXES, VERTS, EDGES, edgeOutward, pips, isRed } from '../board.js';
 import { RES_ICON, RES_COLOR } from './icons.js';
 import { look } from './content.js';
+import { longestTrail, runWindow, drawArmyColours, SWEEP_SECONDS, FADE_SECONDS, HOIST_SECONDS } from './awards.js';
 
 const TAU = Math.PI * 2;
 const SQ3 = Math.sqrt(3);
@@ -321,6 +322,17 @@ export class Board {
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
     this.burnt = game.burnt;
+    const army = game.award?.army || null;
+    const hoisted = this.armyFlags || new Map();
+    this.armyFlags = new Map();
+    for (const [v, b] of Object.entries(game.bldg)) {
+      if (b.p !== army) continue;
+      this.armyFlags.set(v, { city: b.t === 'c', color: colorOf(army), born: hoisted.get(v)?.born ?? (animate ? this.time : -100) });
+    }
+    const pid = game.award?.road || null;
+    const verts = pid ? longestTrail(game, pid) : null;
+    const taken = animate && pid && pid !== this.roadLight?.pid;
+    this.roadLight = verts ? { pid, color: colorOf(pid), verts, sweptAt: taken ? this.time : this.roadLight?.sweptAt ?? -100 } : null;
     const want = new Map();
     for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, { kind: b.t === 'c' ? 'city' : 'house', color: colorOf(b.p) });
     for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, { kind: 'road', color: colorOf(p) });
@@ -581,6 +593,8 @@ export class Board {
     this.drawTiles(c);
     this.drawFlashes(c);
     this.drawPieces(c);
+    this.drawRoadLight(c, t);
+    this.drawArmyFlags(c, t);
     this.drawTargets(c, t);
     this.drawGhost(c, t);
     this.drawPuffs(c);
@@ -707,6 +721,68 @@ export class Board {
     else if (p.kind === 'city') drawCity(c, p.color);
     else drawRobber(c);
     c.restore();
+  }
+
+  /** The running light on the Longest Road, and a wash down it when it changes hands. */
+  drawRoadLight(c, t) {
+    const light = this.roadLight;
+    if (!light) return;
+    const pts = light.verts.map((v) => VERTS[v]);
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    const total = cum[cum.length - 1];
+    const point = (d) => {
+      let i = 1;
+      while (i < cum.length - 1 && cum[i] < d) i++;
+      const k = (d - cum[i - 1]) / (cum[i] - cum[i - 1] || 1);
+      return [pts[i - 1].x + (pts[i].x - pts[i - 1].x) * k, pts[i - 1].y + (pts[i].y - pts[i - 1].y) * k];
+    };
+    const stroke = (from, to, width, style, alpha) => {
+      from = Math.max(0, from); to = Math.min(total, to);
+      if (to <= from || alpha <= 0) return;
+      c.beginPath();
+      c.moveTo(...point(from));
+      for (let i = 1; i < cum.length - 1; i++) if (cum[i] > from && cum[i] < to) c.lineTo(pts[i].x, pts[i].y);
+      c.lineTo(...point(to));
+      c.globalAlpha = alpha;
+      c.strokeStyle = style;
+      c.lineWidth = width;
+      c.stroke();
+    };
+    c.save();
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const since = t - light.sweptAt;
+    const fade = Math.max(0, Math.min(1, 1 - (since - SWEEP_SECONDS) / FADE_SECONDS));
+    const head = (1 - (1 - Math.min(1, since / SWEEP_SECONDS)) ** 3) * total;
+    stroke(0, head, 0.3, light.color, 0.45 * fade);
+    stroke(0, head, 0.13, '#ffffff', 0.95 * fade);
+    const [from, to] = runWindow(t, total);
+    stroke(from, to, 0.22, light.color, 0.4);
+    stroke(from, to, 0.085, '#ffffff', 0.85);
+    c.restore();
+  }
+
+  /** Flags over every building of whoever holds the Largest Army. */
+  drawArmyFlags(c, t) {
+    for (const [v, f] of this.armyFlags || []) {
+      const x = VERTS[v].x + 0.15, foot = VERTS[v].y - 0.04, top = foot - (f.city ? 0.58 : 0.5);
+      const up = 1 - (1 - Math.min(1, Math.max(0, t - f.born) / HOIST_SECONDS)) ** 3;
+      const w = 0.27, h = 0.18, y = foot - h - (foot - h - top) * up;
+      c.save();
+      c.lineCap = 'round';
+      c.strokeStyle = '#14161c'; c.lineWidth = 0.05;
+      c.beginPath(); c.moveTo(x, foot); c.lineTo(x, top); c.stroke();
+      c.strokeStyle = '#f4f1e6'; c.lineWidth = 0.022; c.stroke();
+      c.fillStyle = '#ffc531';
+      c.beginPath(); c.arc(x, top, 0.035, 0, Math.PI * 2); c.fill();
+      // Drawn on a 27 by 18 cloth, then rippled by shearing it.
+      c.translate(x, y);
+      c.transform(1, Math.sin(t * 3.4 + Number(v)) * 0.09, 0, 1, 0, 0);
+      c.scale(w / 27, h / 18);
+      drawArmyColours(c, 27, 18, f.color);
+      c.restore();
+    }
   }
 
   drawPieces(c) {

@@ -23,6 +23,16 @@ const canvasTex = (w, h, draw) => {
   return t;
 };
 
+// The 3D board uses purer colours than the menus and cards: the player's colour and each
+// resource are swapped for their boldest version as they are drawn.
+const VIVID_PLAYER = {
+  '#ff4d4f': '#ff0000', '#35c4ff': '#0080ff', '#ffd52b': '#ffe600', '#9ef01a': '#4cff00',
+  '#13e3c8': '#00e6c3', '#b06cff': '#8c00ff', '#ff5cb8': '#ff008c', '#f4f7fb': '#ffffff',
+  '#93a7bd': '#5c7fb0', '#c8802e': '#e06600', '#2a3444': '#101010',
+};
+const vivid = (hex) => VIVID_PLAYER[hex?.toLowerCase()] || hex;
+const VIVID_RES = { wood: '#009e18', brick: '#ff2a00', sheep: '#45e000', wheat: '#ffd000', ore: '#4a6cc0', any: '#0090ff' };
+
 const iconImages = {};
 const iconsReady = Promise.all(Object.entries(RES_ICON).map(([k, s]) => new Promise((done) => {
   const img = new Image();
@@ -40,7 +50,7 @@ function tokenTexture(num) {
     x.strokeStyle = '#a9844a'; x.lineWidth = 8;
     x.beginPath(); x.arc(128, 128, 118, 0, TAU); x.stroke();
     const hot = isRed(num);
-    x.fillStyle = hot ? '#c22a1c' : '#2c2418';
+    x.fillStyle = hot ? '#e60000' : '#111111';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
     x.font = `800 ${hot ? 140 : 128}px Georgia, "Times New Roman", serif`;
@@ -56,7 +66,7 @@ function portTexture(kind) {
   return canvasTex(256, 256, (x) => {
     x.fillStyle = 'rgba(9,28,48,0.92)';
     x.beginPath(); x.arc(128, 128, 120, 0, TAU); x.fill();
-    x.lineWidth = 12; x.strokeStyle = RES_COLOR[kind];
+    x.lineWidth = 12; x.strokeStyle = VIVID_RES[kind];
     x.beginPath(); x.arc(128, 128, 118, 0, TAU); x.stroke();
     x.fillStyle = '#fff';
     x.textAlign = 'center';
@@ -106,9 +116,9 @@ const WATER_FRAG = `
       d = min(d, length(p - uHex[i]));
     }
     float shore = d - 1.02;
-    vec3 deep = vec3(0.015, 0.16, 0.30);
-    vec3 mid = vec3(0.02, 0.34, 0.50);
-    vec3 shallow = vec3(0.16, 0.66, 0.68);
+    vec3 deep = vec3(0.0, 0.07, 0.48);
+    vec3 mid = vec3(0.0, 0.22, 0.85);
+    vec3 shallow = vec3(0.0, 0.68, 0.90);
     vec3 col = mix(shallow, mid, smoothstep(0.0, 0.85, shore));
     col = mix(col, deep, smoothstep(0.7, 4.5, shore));
 
@@ -128,7 +138,7 @@ const WATER_FRAG = `
     float g = noise(p * 11.0 + uTime * 0.9) * noise(p * 13.0 - uTime * 0.7);
     col += vec3(1.0, 0.92, 0.7) * smoothstep(0.7, 0.92, g) * 0.4;
 
-    col = mix(col, vec3(0.03, 0.10, 0.20), smoothstep(9.0, 26.0, length(p)));
+    col = mix(col, vec3(0.0, 0.03, 0.25), smoothstep(9.0, 26.0, length(p)));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }`;
@@ -140,22 +150,21 @@ export class Board3D {
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.08;
+    r.toneMapping = THREE.NoToneMapping;   // film tone mapping greys out bright colours
 
     const scene = this.scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0a2038');
+    scene.background = new THREE.Color('#00286e');
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 300);
-    scene.add(new THREE.HemisphereLight('#dcefff', '#6a5a46', 1.35));
-    const sun = this.sun = new THREE.DirectionalLight('#ffe7bd', 2.3);
+    scene.add(new THREE.HemisphereLight('#ffffff', '#6f6f6f', 1.4));
+    const sun = this.sun = new THREE.DirectionalLight('#fffaf0', 2.2);
     sun.position.set(-7, 11, 5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
     scene.add(sun, sun.target);
-    const rim = new THREE.DirectionalLight('#7fb6ff', 0.6);
+    const rim = new THREE.DirectionalLight('#ffffff', 0.25);
     rim.position.set(8, 4, -8);
     scene.add(rim);
 
@@ -221,7 +230,7 @@ export class Board3D {
     this.numberDiscs.clear();
     const seen = game?.fog ? new Set(game.discovered) : null;
 
-    const sand = M.mat('#e9d29a');
+    const sand = M.mat('#ffd860');
     const beachGeo = new THREE.CylinderGeometry(1.1, 1.24, 0.14, 6);
     const tileGeo = new THREE.CylinderGeometry(0.975, 0.985, Y - 0.06, 6);
     const lipGeo = new THREE.CylinderGeometry(0.93, 0.975, 0.06, 6);
@@ -309,7 +318,7 @@ export class Board3D {
       this.island.add(pier);
     }
 
-    const ship = M.boat(RES_COLOR[p.kind]);
+    const ship = M.boat(VIVID_RES[p.kind]);
     ship.position.set(px + out.x * 0.12, 0.03, pz + out.y * 0.12);
     ship.rotation.y = -Math.atan2(out.y, out.x) + Math.PI / 2;
     ship.userData.bob = { phase: p.edge };
@@ -327,8 +336,8 @@ export class Board3D {
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
     const want = new Map();
-    for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, `${b.t}${colorOf(b.p)}`);
-    for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, `r${colorOf(p)}`);
+    for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, `${b.t}${vivid(colorOf(b.p))}`);
+    for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, `r${vivid(colorOf(p))}`);
 
     for (const [k, piece] of this.pieceMap) {
       if (want.get(k) !== piece.sig) {
@@ -445,9 +454,17 @@ export class Board3D {
     this.marksKey = key;
     this.disposeGroup(this.marks);
     this.targets = [];
-    const glow = () => new THREE.MeshBasicMaterial({ color: '#fff3b0', transparent: true, opacity: 0.9, depthTest: false, toneMapped: false });
+    const glow = () => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, depthTest: false, toneMapped: false });
+    const dark = () => new THREE.MeshBasicMaterial({ color: '#10182c', transparent: true, opacity: 0.85, depthTest: false, toneMapped: false });
     const add = (obj, kind, id, x, z) => {
       obj.renderOrder = 3;
+      // A dark surround, so a white marker still reads on sand and tile edges.
+      const g = obj.geometry.parameters;
+      const back = new THREE.Mesh(obj.geometry.type === 'BoxGeometry'
+        ? new THREE.BoxGeometry(g.width + 0.07, g.height, g.depth + 0.07)
+        : new THREE.RingGeometry(g.innerRadius - 0.03, g.outerRadius + 0.035, g.thetaSegments, 1, g.thetaStart), dark());
+      back.renderOrder = 2;
+      obj.add(back);
       this.marks.add(obj);
       this.targets.push({ kind, id, x, z, obj });
     };
@@ -455,7 +472,7 @@ export class Board3D {
 
     for (const id of h.edges || []) {
       const e = EDGES[id], a = VERTS[e.a], b = VERTS[e.b];
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.02, 0.085), glow());
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.02, 0.12), glow());
       bar.position.set(e.x, Y + 0.09, e.y);
       bar.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       bar.visible = !picked('edge', id);
@@ -481,7 +498,7 @@ export class Board3D {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.66, 6, 1, Math.PI / 6), glow());
       ring.rotation.x = -Math.PI / 2;
       ring.position.set(hx.x, Y + 0.13, hx.y);
-      ring.material.color.set('#ffd34d'); ring.material.opacity = 0.75;
+      ring.material.opacity = 0.85;
       add(ring, 'hex', id, hx.x, hx.y);
     }
 
@@ -489,12 +506,12 @@ export class Board3D {
       let obj = null;
       if (ghost.kind === 'edge') {
         const e = EDGES[ghost.id], a = VERTS[e.a], b = VERTS[e.b];
-        obj = M.road(ghost.color, 0.7);
+        obj = M.road(vivid(ghost.color), 0.7);
         obj.position.set(e.x, Y + 0.03, e.y);
         obj.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       } else if (ghost.kind === 'vert' || ghost.kind === 'city') {
         const v = VERTS[ghost.id];
-        obj = ghost.kind === 'city' ? M.city(ghost.color) : M.settlement(ghost.color);
+        obj = ghost.kind === 'city' ? M.city(vivid(ghost.color)) : M.settlement(vivid(ghost.color));
         obj.position.set(v.x, Y + 0.03, v.y);
       } else if (ghost.kind === 'hex') {
         const hx = HEXES[ghost.id];
@@ -515,7 +532,7 @@ export class Board3D {
     const faces = (n) => canvasTex(128, 128, (x) => {
       x.fillStyle = '#fffdf6'; x.fillRect(0, 0, 128, 128);
       x.strokeStyle = '#d8ccae'; x.lineWidth = 8; x.strokeRect(4, 4, 120, 120);
-      x.fillStyle = n === 1 ? '#c22a1c' : '#1d2433';
+      x.fillStyle = n === 1 ? '#ff0000' : '#0a0f1f';
       const P = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
       for (const [cx, cy] of P[n]) { x.beginPath(); x.arc(30 + cx * 34, 30 + cy * 34, n === 1 ? 18 : 13, 0, TAU); x.fill(); }
     });

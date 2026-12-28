@@ -67,20 +67,20 @@ function ringSpots(r, n, inner, outer) {
 
 // ---------------------------------------------------------------- terrain
 export const TERRAIN_LOOK = {
-  forest:    { top: '#4f8f3f', side: '#6b4a2e' },
-  hills:     { top: '#c97b45', side: '#8a4a2b' },
-  pasture:   { top: '#93c94b', side: '#6f5230' },
-  fields:    { top: '#e5b93c', side: '#8a6326' },
-  mountains: { top: '#8b929b', side: '#575f6b' },
-  desert:    { top: '#e8cf8e', side: '#b08d52' },
-  unknown:   { top: '#b9c8d6', side: '#7f92a6' },
+  forest:    { top: '#008c14', side: '#7a3f10' },
+  hills:     { top: '#f04400', side: '#a82400' },
+  pasture:   { top: '#35d000', side: '#7a4a10' },
+  fields:    { top: '#ffc800', side: '#b07000' },
+  mountains: { top: '#5f78a8', side: '#2f4474' },
+  desert:    { top: '#ffdc73', side: '#c98a20' },
+  unknown:   { top: '#a9cbee', side: '#5d86b8' },
 };
 
 function pine(r, x, z) {
   const g = new THREE.Group();
   const s = 0.75 + r() * 0.55;
-  const green = ['#2f6b35', '#387a3b', '#27602f', '#44853c'][Math.floor(r() * 4)];
-  g.add(mesh(cyl(0.022, 0.03, 0.09, 5), mat('#5d3d22'), 0, 0.045, 0));
+  const green = ['#006b00', '#008200', '#005a0a', '#009212'][Math.floor(r() * 4)];
+  g.add(mesh(cyl(0.022, 0.03, 0.09, 5), mat('#6b3300'), 0, 0.045, 0));
   g.add(mesh(cone(0.125, 0.19), mat(green), 0, 0.17, 0));
   g.add(mesh(cone(0.1, 0.17), mat(green), 0, 0.25, 0));
   g.add(mesh(cone(0.07, 0.14), mat(green), 0, 0.33, 0));
@@ -92,8 +92,8 @@ function pine(r, x, z) {
 
 function sheep(r) {
   const g = new THREE.Group();
-  const wool = mat('#f8f4e8', { roughness: 1 });
-  const dark = mat('#3b332e');
+  const wool = mat('#ffffff', { roughness: 1 });
+  const dark = mat('#141414');
   g.add(mesh(ico(0.08, 1), wool, 0, 0.1, 0));
   g.add(mesh(ico(0.06, 1), wool, -0.055, 0.11, 0));
   g.add(mesh(ico(0.042, 1), dark, 0.095, 0.13, 0));
@@ -118,9 +118,9 @@ function mountain(x, z, radius, height, r) {
     }
   }
   rock.computeVertexNormals();
-  g.add(mesh(rock, mat('#6f7783'), 0, height / 2, 0));
+  g.add(mesh(rock, mat('#445c90'), 0, height / 2, 0));
   const capH = height * 0.34;
-  g.add(mesh(new THREE.ConeGeometry(radius * 0.37, capH, 7), mat('#f4f8ff', { roughness: 0.6 }), 0, height - capH / 2 + 0.008, 0));
+  g.add(mesh(new THREE.ConeGeometry(radius * 0.37, capH, 7), mat('#ffffff', { roughness: 0.6 }), 0, height - capH / 2 + 0.008, 0));
   g.position.set(x, 0, z);
   g.rotation.y = r() * TAU;
   return g;
@@ -128,8 +128,8 @@ function mountain(x, z, radius, height, r) {
 
 function windmill(r) {
   const g = new THREE.Group();
-  g.add(mesh(cyl(0.07, 0.11, 0.3, 8), mat('#efe3c6'), 0, 0.15, 0));
-  g.add(mesh(cone(0.1, 0.11, 8), mat('#a8412c'), 0, 0.355, 0));
+  g.add(mesh(cyl(0.07, 0.11, 0.3, 8), mat('#fff6e0'), 0, 0.15, 0));
+  g.add(mesh(cone(0.1, 0.11, 8), mat('#e50000'), 0, 0.355, 0));
   const hub = new THREE.Group();
   hub.position.set(0, 0.28, 0.095);
   for (let i = 0; i < 4; i++) {
@@ -146,7 +146,7 @@ function windmill(r) {
 
 function cactus(r) {
   const g = new THREE.Group();
-  const green = mat('#4e8a4a');
+  const green = mat('#00a82d');
   g.add(mesh(cyl(0.035, 0.04, 0.26, 7), green, 0, 0.13, 0));
   g.add(mesh(box(0.08, 0.035, 0.035), green, 0.055, 0.12, 0));
   g.add(mesh(cyl(0.022, 0.022, 0.1, 6), green, 0.09, 0.165, 0));
@@ -179,11 +179,11 @@ export function terrainProps(terrain, seed) {
       animated.push(s);
     }
     for (const [x, z] of ringSpots(r, 8, 0.45, 0.76)) {
-      put(mesh(ico(0.035), mat('#5f9a35')), x, z, 0.02);
+      put(mesh(ico(0.035), mat('#1fa800')), x, z, 0.02);
     }
     for (let i = 0; i < 14; i++) {
       const [x, z] = ringSpot(r, 0.42, 0.78);
-      put(mesh(ico(0.012), mat(r() < 0.5 ? '#ffffff' : '#ffd1e8')), x, z, 0.012);
+      put(mesh(ico(0.012), mat(r() < 0.5 ? '#ffffff' : '#ff2fa0')), x, z, 0.012);
     }
   } else if (terrain === 'fields') {
     // Furrowed rows of standing wheat.
@@ -197,7 +197,7 @@ export function terrainProps(terrain, seed) {
         spots.push([xx + (r() - 0.5) * 0.03, zz + (r() - 0.5) * 0.02]);
       }
     }
-    const inst = new THREE.InstancedMesh(stalk, mat('#f6cf4e'), spots.length);
+    const inst = new THREE.InstancedMesh(stalk, mat('#ffe100'), spots.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     spots.forEach(([x, z], i) => {
       e.set((r() - 0.5) * 0.3, r() * TAU, (r() - 0.5) * 0.3);
@@ -213,14 +213,14 @@ export function terrainProps(terrain, seed) {
     mill.rotation.y = -0.35;
     animated.push(mill);
     for (const [x, z] of [[-0.5, 0.4], [-0.62, 0.22]]) {
-      const bale = mesh(cyl(0.06, 0.06, 0.09, 9), mat('#dca93a'), x, 0.06, z);
+      const bale = mesh(cyl(0.06, 0.06, 0.09, 9), mat('#ff9d00'), x, 0.06, z);
       bale.rotation.z = Math.PI / 2;
       bale.rotation.y = r();
       g.add(bale);
     }
   } else if (terrain === 'hills') {
     for (const [x, z] of ringSpots(r, 3, 0.54, 0.64)) {
-      const mound = mesh(ico(0.19, 1), mat('#b9663a'), x, -0.02, z);
+      const mound = mesh(ico(0.19, 1), mat('#d83400'), x, -0.02, z);
       mound.scale.set(1.2, 0.75 + r() * 0.4, 1);
       mound.rotation.y = r() * TAU;
       g.add(mound);
@@ -229,14 +229,14 @@ export function terrainProps(terrain, seed) {
     const stack = new THREE.Group();
     for (let row = 0; row < 3; row++) {
       for (let i = 0; i < 3 - row; i++) {
-        stack.add(mesh(box(0.09, 0.045, 0.055), mat(row % 2 ? '#d55e34' : '#c14f2a'), (i - (2 - row) / 2) * 0.098, 0.025 + row * 0.047, 0));
+        stack.add(mesh(box(0.09, 0.045, 0.055), mat(row % 2 ? '#ff2a00' : '#d40000'), (i - (2 - row) / 2) * 0.098, 0.025 + row * 0.047, 0));
       }
     }
     stack.rotation.y = r() * 0.6 - 0.3;
     put(stack, -0.05, 0.6);
     const kiln = new THREE.Group();
-    kiln.add(mesh(cyl(0.085, 0.12, 0.17, 8), mat('#9c4a30'), 0, 0.085, 0));
-    kiln.add(mesh(cyl(0.035, 0.05, 0.1, 7), mat('#6e3423'), 0, 0.21, 0));
+    kiln.add(mesh(cyl(0.085, 0.12, 0.17, 8), mat('#b81c00'), 0, 0.085, 0));
+    kiln.add(mesh(cyl(0.035, 0.05, 0.1, 7), mat('#7a1000'), 0, 0.21, 0));
     kiln.add(mesh(box(0.05, 0.06, 0.02), mat('#ffb347', { emissive: '#ff7a1a', emissiveIntensity: 1.4 }), 0, 0.045, 0.108));
     const puffs = new THREE.Group();
     for (let i = 0; i < 3; i++) {
@@ -256,26 +256,26 @@ export function terrainProps(terrain, seed) {
     g.add(mountain(0.6, 0.18, 0.15, 0.22, r));
     for (const [x, z] of ringSpots(r, 7, 0.5, 0.72)) {
       if (z < -0.1) continue;
-      const rock = mesh(ico(0.03 + r() * 0.04), mat('#767e89'), x, 0.02, z);
+      const rock = mesh(ico(0.03 + r() * 0.04), mat('#4c6498'), x, 0.02, z);
       rock.rotation.set(r() * 3, r() * 3, r() * 3);
       g.add(rock);
     }
     // The mine entrance.
     const mine = new THREE.Group();
     mine.add(mesh(box(0.14, 0.1, 0.06), mat('#22262d'), 0, 0.05, 0));
-    for (const x of [-0.075, 0.075]) mine.add(mesh(box(0.025, 0.13, 0.075), mat('#8a5a2e'), x, 0.065, 0));
-    mine.add(mesh(box(0.2, 0.028, 0.08), mat('#8a5a2e'), 0, 0.14, 0));
+    for (const x of [-0.075, 0.075]) mine.add(mesh(box(0.025, 0.13, 0.075), mat('#a84f00'), x, 0.065, 0));
+    mine.add(mesh(box(0.2, 0.028, 0.08), mat('#a84f00'), 0, 0.14, 0));
     put(mine, -0.3, 0.55);
     put(mesh(ico(0.035), mat('#ffd76a', { metalness: 0.5, roughness: 0.3, emissive: '#7a5200' })), -0.1, 0.62, 0.025);
   } else if (terrain === 'desert') {
     for (const [x, z] of ringSpots(r, 4, 0.35, 0.6)) {
-      const dune = mesh(ico(0.22, 1), mat('#e2c47e'), x, -0.02, z);
+      const dune = mesh(ico(0.22, 1), mat('#ffc94a'), x, -0.02, z);
       dune.scale.set(1.3, 0.22, 0.7);
       dune.rotation.y = 0.5;
       g.add(dune);
     }
     for (const [x, z] of ringSpots(r, 4, 0.52, 0.72)) put(cactus(r), x, z);
-    for (const [x, z] of ringSpots(r, 3, 0.4, 0.68)) put(mesh(ico(0.035), mat('#a98e62')), x, z, 0.02);
+    for (const [x, z] of ringSpots(r, 3, 0.4, 0.68)) put(mesh(ico(0.035), mat('#c47a1a')), x, z, 0.02);
   } else if (terrain === 'unknown') {
     for (const [x, z] of [[0, 0], [0.4, 0.2], [-0.4, 0.22], [0.2, -0.4], [-0.25, -0.35], [0, 0.45]]) {
       const c = mesh(ico(0.27, 1), mat('#eef4fb', { roughness: 1 }), x, 0.07, z);
@@ -290,7 +290,7 @@ export function terrainProps(terrain, seed) {
 
 // ---------------------------------------------------------------- player pieces
 export function playerMat(hex) {
-  return mat(hex, { roughness: 0.42, metalness: 0.08, emissive: hex, emissiveIntensity: 0.12 });
+  return mat(hex, { roughness: 0.5, metalness: 0, emissive: hex, emissiveIntensity: 0.12 });
 }
 
 /** A darker version of a player colour, for roofs, so buildings read as two-tone. */
@@ -300,7 +300,7 @@ function shade(hex, k) {
   return `#${c.getHexString()}`;
 }
 
-const outlineMat = new THREE.MeshBasicMaterial({ color: '#fffdf2', side: THREE.BackSide });
+const outlineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.BackSide });
 /** A pale rim around a piece, so it reads against any terrain, including its own colour. */
 function outlined(m, grow = 1.13) {
   const o = new THREE.Mesh(m.geometry, outlineMat);

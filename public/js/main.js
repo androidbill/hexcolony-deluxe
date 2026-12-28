@@ -12,6 +12,10 @@ import { setSound, soundEnabled } from '../audio.js';
 import { Board } from './scene.js';
 import { LocalSession, OnlineSession, boardOf } from './session.js';
 import { RES_ICON, RES_NAME, UI } from './icons.js';
+import { look } from './content.js';
+import {
+  initFeatures, renderBadges, bubble, greet, answer, moment, matchPoint, track, storyHtml, replay, settle, rivalryWith, rivalryHtml,
+} from './features.js';
 import {
   $, $$, el, esc, sleep, play, sheet, closeSheet, sheetOpen, closeAllSheets, confirmSheet,
   toast, flourish, fly, confetti, prefs, syncMusic, startAudio, profile, level, recordGame,
@@ -109,6 +113,7 @@ function renderHome() {
   const room = localStorage.getItem('hexdeluxe_room');
   $('#btn-rejoin').hidden = !room;
   $('#rejoin-code').textContent = room || '';
+  renderBadges();
 }
 
 function goHome() {
@@ -124,12 +129,12 @@ function goHome() {
 // ---------------------------------------------------------------- setup forms
 const setup = {
   bots: 3, level: 'medium', layout: 'classic', targetVP: 10, turnSeconds: 0,
-  fog: false, events: false, goals: false, useRobber: true,
+  fog: false, events: false, goals: false, useRobber: true, quick: false,
   ...JSON.parse(localStorage.getItem('hexdeluxe_setup') || '{}'),
 };
 const LAYOUTS = [['classic', 'Classic', '19 tiles'], ['expansion', 'Large', '30 tiles'], ['dyn41', 'Surprise', '41, new shape'], ['newfoundland', 'Frontier', '55 tiles']];
 const settingsFrom = (s) => ({
-  layout: s.layout, boardMode: 'random', targetVP: s.targetVP, turnSeconds: s.turnSeconds,
+  layout: s.layout, boardMode: 'random', targetVP: s.quick ? 7 : s.targetVP, turnSeconds: s.turnSeconds, quick: s.quick,
   fog: s.fog, events: s.events, goals: s.goals, useRobber: s.useRobber, discardLimit: 7,
 });
 
@@ -144,6 +149,7 @@ const gameOptions = (s) => `
   <label class="field">Points to win</label>${seg('targetVP', [[7, '7', 'quick'], [10, '10', 'classic'], [12, '12', 'long'], [15, '15', 'epic']], s.targetVP)}
   <label class="field">Turn timer</label>${seg('turnSeconds', [[0, 'Off'], [30, '30s'], [45, '45s'], [60, '60s']], s.turnSeconds)}
   <div class="toggles">
+    ${toggle('quick', 'Quick game', 'Head start, first to 7', s.quick)}
     ${toggle('useRobber', 'Robber', 'Sevens move the robber', s.useRobber)}
     ${toggle('fog', 'Fog of war', 'Discover tiles as you build', s.fog)}
     ${toggle('events', 'Island events', 'Surprises between turns', s.events)}
@@ -244,7 +250,7 @@ function renderLobby(room) {
   $('#lobby-players').innerHTML = ids.map((id) => {
     const p = room.players[id];
     return `<div class="seat" style="--c:${R.PLAYER_COLORS[p.color]?.hex}"><i></i><span>${esc(maskText(p.name))}${id === session.meId ? ' (you)' : ''}</span>
-      <small>${id === room.host ? 'Host' : p.bot ? LEVELS[p.level].label + ' bot' : 'Ready'}</small>
+      <small>${id === room.host ? 'Host' : p.bot ? LEVELS[p.level].label + ' bot' : rivalryWith(id) || 'Ready'}</small>
       ${host && id !== session.meId ? `<button class="icon-btn" data-remove="${id}" aria-label="Remove">${UI.close}</button>` : ''}</div>`;
   }).join('');
   $('#lobby-colors').innerHTML = swatches(mine.color, taken);
@@ -310,6 +316,7 @@ function startSession(next) {
   next.onUpdate = (game) => { queue = queue.then(() => present(next, game)).catch((e) => console.error(e)); };
   next.onError = (m) => toast(esc(m), { kind: 'warn' });
   next.onLobby = renderLobby;
+  next.onChat = (pid, text) => { bubble(pid, text); if (next.kind === 'local' && pid === next.meId) answer(); };
   next.onGone = (m) => { toast(esc(m), { kind: 'warn' }); localStorage.removeItem('hexdeluxe_room'); goHome(); };
   next.start();
 }
@@ -331,6 +338,7 @@ async function present(s, game) {
   busy += 1;
   try {
     if (await view.setBoard(board, game)) view.recenter();
+    track(game, events);
     const roll = events.find((e) => e.t === 'roll');
     if (roll && !document.hidden) {
       view.setHighlights({}, null);
@@ -341,11 +349,13 @@ async function present(s, game) {
     } else if (roll) showDice(roll.dice);
     view.sync(game, colorHex, !first);
     render();
-    for (const e of events) animate(e, game, board);
+    for (const e of events) { animate(e, game, board); moment(e, game); }
+    matchPoint(game);
     if (roll) { await sleep(document.hidden ? 0 : 650); view.dismissDice(); }
   } finally { busy -= 1; }
 
   if (first && game.phase === 'setup' && myTurn()) flourish('Claim your land', 'Place a settlement on a glowing corner');
+  if (first && game.turn.num === 0) greet();
   if (game.phase === 'over' && !finished) { finished = true; await sleep(900); if (s === session) gameOver(); }
 }
 
@@ -368,7 +378,7 @@ function animate(e, game, board) {
       if (mine) { play('yourTurn'); flourish('Your turn', 'Roll the dice', { color: colorHex(e.p) }); if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(30); }
       break;
     case 'produce': {
-      const hexes = e.roll ? (board.byNumber[e.roll] || []).filter((i) => i !== game.robber || game.useRobber === false) : [];
+      const hexes = e.roll ? (board.byNumber[e.roll] || []).filter((i) => i !== game.burnt && (i !== game.robber || game.useRobber === false)) : [];
       const paying = hexes.filter((i) => HEXES[i].corners.some((v) => game.bldg[v]));
       if (paying.length) view.pulseHexes(paying);
       let delay = 150;
@@ -504,7 +514,7 @@ function renderPlayers() {
     const vp = pid === session.meId ? R.totalVP(g, pid) : R.publicVP(g, pid);
     return `<button class="player${pid === up ? ' up' : ''}${pid === session.meId ? ' me' : ''}" data-player="${pid}" style="--c:${colorHex(pid)}">
       <span class="vp">${vp}</span>
-      <span class="who">${esc(nameOf(pid))}</span>
+      <span class="who">${session.roster[pid]?.face || ''} ${esc(nameOf(pid))}</span>
       <span class="stats">
         <span title="Resource cards">${UI.cards}${R.handSize(p)}</span>
         <span title="Development cards">${UI.dev}${R.devCount(p)}</span>
@@ -850,6 +860,8 @@ function openLog() {
       case 'longest': return `${w} took Longest Road`;
       case 'army': return `${w} took Largest Army`;
       case 'win': return `${w} won with ${e.vp} points`;
+      case 'erupt': return 'The volcano erupted';
+      case 'pirates': return 'Pirates raided the hoarders';
       default: return '';
     }
   };
@@ -905,7 +917,7 @@ function openTrophies() {
   const p = profile(), l = level(p.xp);
   sheet('trophies', {
     title: 'Trophies', wide: true,
-    html: `<p><b>Level ${l.n} · ${l.title}</b><br><span class="muted">${l.into} of ${l.need} XP to the next level · ${p.wins} wins in ${p.games} games</span></p>
+    html: `${rivalryHtml()}<p><b>Level ${l.n} · ${l.title}</b><br><span class="muted">${l.into} of ${l.need} XP to the next level · ${p.wins} wins in ${p.games} games</span></p>
       <div class="trophies">${ACHIEVEMENTS.map((a) => `<div class="trophy${p.ach[a.key] ? ' got' : ''}">${UI.crown}<div><b>${a.name}</b><small>${a.desc}</small></div><em>${a.xp} XP</em></div>`).join('')}</div>`,
   });
 }
@@ -957,13 +969,14 @@ function gameOver() {
   if (won) { confetti(); play('win'); } else play('lose');
   const s = sheet('over', {
     title: won ? 'Victory!' : `${nameOf(winner)} wins`, wide: true,
-    html: `<div class="ranks">${rows}</div>${career}<label class="field">The dice this game</label>${chart}
+    html: `<div class="ranks">${rows}</div>${settle(g)}${storyHtml(g)}${career}<label class="field">The dice this game</label>${chart}
       <div class="row"><button class="btn ghost grow" data-do="look">See the island</button><button class="btn ghost grow" data-do="home">Main menu</button></div>
       <button class="btn primary big" data-do="again">Play again</button>`,
   });
   s.body.addEventListener('click', (e) => {
     const d = e.target.closest('[data-do]')?.dataset.do;
     if (!d) return;
+    if (d === 'replay') { s.close(); replay(gameOver); return; }
     if (d === 'look') { s.close(); $('#main-action').disabled = false; $('#main-action').dataset.act = 'results'; $('#main-action').innerHTML = `${UI.crown}<span>Results</span>`; return; }
     if (d === 'home') { if (session.kind === 'online') leaveGame(); else goHome(); return; }
     if (session.kind === 'online') {
@@ -971,7 +984,7 @@ function gameOver() {
     } else {
       const o = session.options;
       s.close();
-      startSession(new LocalSession({ name: o.name, color: o.color, bots: o.bots, level: o.level, settings: { ...o.settings } }));
+      startSession(new LocalSession({ ...o, saved: undefined }));
     }
   });
 }
@@ -1002,6 +1015,10 @@ async function init() {
 
   wireGame();
   wireLobby();
+  initFeatures({
+    session: () => session, view: () => view, start: startSession, name: playerName, color: () => prefs.color,
+    colorHex, nameOf, restyle: () => { for (const v of Object.values(views)) v.restyle(); attract(); },
+  });
   await useView(prefs.board);
   $('#board-style').addEventListener('click', (e) => {
     const b = e.target.closest('[data-v]');

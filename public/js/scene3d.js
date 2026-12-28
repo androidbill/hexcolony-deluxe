@@ -4,6 +4,7 @@
 import * as THREE from '../vendor/three/three.module.min.js';
 import { HEXES, VERTS, EDGES, edgeOutward, pips, isRed } from '../board.js';
 import * as M from './models.js';
+import { look as cosmetics } from './content.js';
 import { RES_ICON, RES_COLOR } from './icons.js';
 
 const Y = M.TILE_TOP;
@@ -96,6 +97,7 @@ const WATER_VERT = `
 const WATER_FRAG = `
   precision highp float;
   uniform float uTime;
+  uniform vec3 uDeep, uMid, uShallow;
   uniform vec2 uHex[64];
   uniform int uCount;
   varying vec3 vWorld;
@@ -116,11 +118,8 @@ const WATER_FRAG = `
       d = min(d, length(p - uHex[i]));
     }
     float shore = d - 1.02;
-    vec3 deep = vec3(0.0, 0.07, 0.48);
-    vec3 mid = vec3(0.0, 0.22, 0.85);
-    vec3 shallow = vec3(0.0, 0.68, 0.90);
-    vec3 col = mix(shallow, mid, smoothstep(0.0, 0.85, shore));
-    col = mix(col, deep, smoothstep(0.7, 4.5, shore));
+    vec3 col = mix(uShallow, uMid, smoothstep(0.0, 0.85, shore));
+    col = mix(col, uDeep, smoothstep(0.7, 4.5, shore));
 
     float a = noise(p * 1.7 + vec2(uTime * 0.16, uTime * 0.11));
     float b = noise(p * 2.9 - vec2(uTime * 0.13, -uTime * 0.19));
@@ -175,6 +174,7 @@ export class Board3D {
         fragmentShader: WATER_FRAG,
         uniforms: {
           uTime: { value: 0 },
+          uDeep: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uShallow: { value: new THREE.Color() },
           uCount: { value: 0 },
           uHex: { value: Array.from({ length: 64 }, () => new THREE.Vector2()) },
         },
@@ -204,6 +204,7 @@ export class Board3D {
     this.clock = new THREE.Clock();
     this.time = 0;
 
+    this.restyle();
     this.bindInput();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
@@ -214,6 +215,32 @@ export class Board3D {
   setPaused(on) {
     if (!on) this.clock.getDelta();
     this.renderer.setAnimationLoop(on ? null : () => this.frame());
+  }
+
+  /** Redraw with the equipped rewards. */
+  restyle() {
+    const u = this.water.material.uniforms, sea = cosmetics.theme.sea;
+    if (sea) { u.uShallow.value.set(sea[0]); u.uMid.value.set(sea[1]); u.uDeep.value.set(sea[2]); }
+    else { u.uShallow.value.setRGB(0, 0.68, 0.9); u.uMid.value.setRGB(0, 0.22, 0.85); u.uDeep.value.setRGB(0, 0.07, 0.48); }
+    M.outlineMat.color.set(cosmetics.rim.color);
+    this.boardKey = '';
+  }
+
+  /** A quick push in and back, for big moments. */
+  punch() {
+    const z = this.view.zoom;
+    this.tween(0.6, (k) => { this.view.zoom = z * (1 - Math.sin(k * Math.PI) * 0.09); });
+  }
+
+  /** The smothered tile on a volcano island. */
+  setLava(i) {
+    if (this.lavaAt === i && this.lava?.parent) return;
+    this.lavaAt = i;
+    if (this.lava) { this.fx.remove(this.lava); this.lava.geometry.dispose(); this.lava.material.dispose(); this.lava = null; }
+    if (i === undefined || i === null || !HEXES[i]) return;
+    this.lava = new THREE.Mesh(new THREE.CylinderGeometry(0.93, 0.93, 0.12, 6), new THREE.MeshBasicMaterial({ color: '#ff3c00', transparent: true, opacity: 0.72, depthWrite: false }));
+    this.lava.position.set(HEXES[i].x, Y + 0.07, HEXES[i].y);
+    this.fx.add(this.lava);
   }
 
   // ------------------------------------------------------------ building the island
@@ -238,7 +265,8 @@ export class Board3D {
     for (const t of board.tiles) {
       const h = HEXES[t.i];
       const terrain = seen && !seen.has(t.i) ? 'unknown' : t.terrain;
-      const look = M.TERRAIN_LOOK[terrain];
+      const look = { ...M.TERRAIN_LOOK[terrain] };
+      if (cosmetics.theme.top?.[terrain]) look.top = cosmetics.theme.top[terrain];
       const cell = new THREE.Group();
       cell.position.set(h.x, 0, h.y);
 
@@ -335,6 +363,7 @@ export class Board3D {
   // ------------------------------------------------------------ game state
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
+    this.setLava(game.burnt);
     const want = new Map();
     for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, `${b.t}${vivid(colorOf(b.p))}`);
     for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, `r${vivid(colorOf(p))}`);
@@ -530,9 +559,9 @@ export class Board3D {
   async rollDice(values) {
     this.clearDice();
     const faces = (n) => canvasTex(128, 128, (x) => {
-      x.fillStyle = '#fffdf6'; x.fillRect(0, 0, 128, 128);
-      x.strokeStyle = '#d8ccae'; x.lineWidth = 8; x.strokeRect(4, 4, 120, 120);
-      x.fillStyle = n === 1 ? '#ff0000' : '#0a0f1f';
+      x.fillStyle = cosmetics.dice.face; x.fillRect(0, 0, 128, 128);
+      x.strokeStyle = cosmetics.dice.edge; x.lineWidth = 8; x.strokeRect(4, 4, 120, 120);
+      x.fillStyle = n === 1 ? cosmetics.dice.ace : cosmetics.dice.pip;
       const P = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] };
       for (const [cx, cy] of P[n]) { x.beginPath(); x.arc(30 + cx * 34, 30 + cy * 34, n === 1 ? 18 : 13, 0, TAU); x.fill(); }
     });

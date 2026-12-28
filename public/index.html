@@ -12,7 +12,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=2026.12.27.03">
+<link rel="stylesheet" href="css/style.css?v=2026.12.27.04">
 </head>
 <body data-screen="home">
 
@@ -42,6 +42,10 @@
     </div>
 
     <nav class="menu">
+      <div class="duo">
+        <button class="tile mini" id="btn-daily"><span><b>🏝️ Daily island</b><small id="daily-sub"></small></span></button>
+        <button class="tile mini" id="btn-campaign"><span><b>⭐ Campaign</b><small id="campaign-sub"></small></span></button>
+      </div>
       <button class="btn primary big" id="btn-resume" hidden>Continue your game</button>
       <button class="btn ghost big" id="btn-rejoin" hidden>Rejoin room <b id="rejoin-code"></b></button>
       <button class="tile hero" id="btn-solo" data-ui="robot"><span><b>Play</b><small>Against the computer, 1 to 5 rivals</small></span></button>
@@ -53,7 +57,7 @@
       <span class="badge" id="level-n">1</span>
       <span class="grow"><b id="level-title">Castaway</b><small id="level-sub"></small><span class="bar"><i id="level-bar"></i></span></span>
     </button>
-    <div class="row links"><button class="link" id="btn-howto">How to play</button><button class="link" id="btn-settings">Settings</button></div>
+    <div class="row links"><button class="link" id="btn-locker">Locker</button><button class="link" id="btn-howto">How to play</button><button class="link" id="btn-settings">Settings</button></div>
   </div>
 </main>
 
@@ -88,6 +92,7 @@
   <div id="dock">
     <div class="dock-top">
     <aside id="tools">
+      <button class="icon-btn" id="btn-chat" aria-label="Say something">💬</button>
       <button class="icon-btn" id="btn-menu" data-ui="menu" aria-label="Menu"></button>
       <button class="icon-btn" id="btn-log" data-ui="log" aria-label="Game log"></button>
       <button class="icon-btn" id="btn-help" data-ui="help" aria-label="How to play"></button>
@@ -115,6 +120,6 @@
 
 <div id="toasts" aria-live="polite"></div>
 <noscript>HexColony needs JavaScript.</noscript>
-<script type="module" src="js/main.js?v=2026.12.27.03"></script>
+<script type="module" src="js/main.js?v=2026.12.27.04"></script>
 </body>
 </html>

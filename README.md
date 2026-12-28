@@ -43,3 +43,11 @@ of discard limit and the in-app update banner.
 
 Bump `APP_VERSION` in `public/version.js` and the two `?v=` pins in `public/index.html`; a
 test checks that they agree. The Pages workflow publishes `public/`. It runs only when started by hand.
+
+## Reasons to come back
+
+Daily island with streaks, a nine-chapter campaign with three stars each, named rivals,
+quick games, unlockable dice, trims, islands and robbers, reactions and quick chat,
+end-of-game awards with a replay, and a running score against each friend.
+Rival, reward and chapter data is all in `public/js/content.js`; the screens for them
+are in `public/js/features.js`.

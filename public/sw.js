@@ -3,7 +3,7 @@ const VERSION = new URL(self.location).searchParams.get('v') || 'dev';
 const CACHE = `hexdeluxe-${VERSION}`;
 const CORE = [
   './', 'index.html', `css/style.css?v=${VERSION}`, `js/main.js?v=${VERSION}`,
-  'js/scene.js', 'js/scene3d.js', 'js/models.js', 'vendor/three/three.module.min.js', 'js/session.js', 'js/ui.js', 'js/icons.js',
+  'js/scene.js', 'js/scene3d.js', 'js/models.js', 'vendor/three/three.module.min.js', 'js/session.js', 'js/content.js', 'js/features.js', 'js/ui.js', 'js/icons.js',
   'board.js', 'rules.js', 'bot.js', 'tutorial.js', 'profile.js', 'clean.js', 'audio.js', 'version.js', 'firebase-config.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'audio/theme.mp3', 'sfx/index.json',
   ...['wood', 'brick', 'sheep', 'wheat', 'ore', 'desert'].map((n) => `art/${n}.jpg`),

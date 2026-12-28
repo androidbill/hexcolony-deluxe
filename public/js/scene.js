@@ -4,6 +4,7 @@
 
 import { HEXES, VERTS, EDGES, edgeOutward, pips, isRed } from '../board.js';
 import { RES_ICON, RES_COLOR } from './icons.js';
+import { look } from './content.js';
 
 const TAU = Math.PI * 2;
 const SQ3 = Math.sqrt(3);
@@ -84,6 +85,7 @@ function tileSprite(terrain) {
     sheen.addColorStop(0.45, 'rgba(255,255,255,0)');
     sheen.addColorStop(1, 'rgba(10,20,40,0.24)');
     c.fillStyle = sheen; c.fillRect(0, 0, w, h);
+    if (look.theme.tint && terrain !== 'unknown') { c.fillStyle = look.theme.tint; c.fillRect(0, 0, w, h); }
     c.restore();
     c.lineJoin = 'round';
     c.beginPath(); hexPath(c, cx, cy, R * 0.95);
@@ -145,7 +147,7 @@ function rimmed(c, pts) {
   c.lineJoin = 'round';
   trace(c, pts);
   c.strokeStyle = '#1b1408'; c.lineWidth = 0.11; c.stroke();
-  c.strokeStyle = '#fffaf0'; c.lineWidth = 0.062; c.stroke();
+  c.strokeStyle = look.rim.color; c.lineWidth = 0.062; c.stroke();
 }
 
 function groundShadow(c, w, y) {
@@ -184,12 +186,23 @@ function drawRoad(c, color, angle) {
   };
   line('rgba(8,12,22,0.35)', 0.19, 0.05);
   line('#1b1408', 0.19);
-  line('#fffaf0', 0.152);
+  line(look.rim.color, 0.152);
   line(shade(color, 1), 0.108);
   line(shade(color, 1.35), 0.028, -0.022);
 }
 
 function drawRobber(c) {
+  if (look.robber.id !== 'hood') {
+    groundShadow(c, 0.26, 0.24);
+    c.save();
+    c.scale(0.01, 0.01);
+    c.font = '60px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.shadowColor = '#ffffff'; c.shadowBlur = 14;
+    c.fillText(look.robber.id === 'dragon' ? '\u{1F409}' : '\u{1F3F4}\u200D\u2620\uFE0F', 0, -6);
+    c.restore();
+    return;
+  }
   groundShadow(c, 0.22, 0.24);
   c.lineJoin = 'round';
   c.beginPath();
@@ -216,10 +229,10 @@ function drawDie(c, size, value) {
   c.beginPath(); c.roundRect(-h + 3, -h + 8, size, size, size * 0.2); c.fill();
   const g = c.createLinearGradient(-h, -h, h, h);
   g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#e6d9b8');
-  c.fillStyle = g;
+  c.fillStyle = look.dice.id === 'ivory' ? g : look.dice.face;
   c.beginPath(); c.roundRect(-h, -h, size, size, size * 0.2); c.fill();
-  c.strokeStyle = '#b99a5c'; c.lineWidth = 2; c.stroke();
-  c.fillStyle = value === 1 ? '#c22a1c' : '#1d2433';
+  c.strokeStyle = look.dice.edge; c.lineWidth = 2.5; c.stroke();
+  c.fillStyle = value === 1 ? look.dice.ace : look.dice.pip;
   for (const [x, y] of PIPS[value]) {
     c.beginPath(); c.arc((x - 1) * size * 0.27, (y - 1) * size * 0.27, size * (value === 1 ? 0.13 : 0.092), 0, TAU); c.fill();
   }
@@ -257,6 +270,15 @@ export class Board {
   }
 
   setPaused(on) { this.paused = on; }
+
+  /** Redraw with the equipped rewards. */
+  restyle() { tileCache.clear(); this.boardKey = ''; }
+
+  /** A quick push in and back, for big moments. */
+  punch() {
+    const z = this.view.zoom;
+    this.tween(0.6, (k) => { this.view.zoom = z * (1 + Math.sin(k * Math.PI) * 0.1); });
+  }
 
   // ------------------------------------------------------------ the island
   async setBoard(board, game) {
@@ -298,6 +320,7 @@ export class Board {
   // ------------------------------------------------------------ game state
   /** colorOf(pid) -> hex string. `animate` drops new pieces in. */
   sync(game, colorOf, animate = true) {
+    this.burnt = game.burnt;
     const want = new Map();
     for (const [v, b] of Object.entries(game.bldg)) want.set(`v${v}`, { kind: b.t === 'c' ? 'city' : 'house', color: colorOf(b.p) });
     for (const [e, p] of Object.entries(game.roads)) want.set(`e${e}`, { kind: 'road', color: colorOf(p) });
@@ -568,7 +591,8 @@ export class Board {
   drawSea(c, t) {
     const o = this.origin;
     const g = c.createRadialGradient(o.x, o.y, 0, o.x, o.y, Math.max(this.w, this.h) * 0.75);
-    g.addColorStop(0, '#1b6b8f'); g.addColorStop(0.55, '#10486c'); g.addColorStop(1, '#08243f');
+    const sea = look.theme.sea || ['#1b6b8f', '#10486c', '#08243f'];
+    g.addColorStop(0, sea[0]); g.addColorStop(0.55, sea[1]); g.addColorStop(1, sea[2]);
     c.fillStyle = g;
     c.fillRect(0, 0, this.w, this.h);
     // Slow swells: short arcs that drift and breathe.
@@ -640,6 +664,16 @@ export class Board {
       c.globalAlpha = Math.min(1, h.appear * 2);
       c.drawImage(tileSprite(h.terrain), h.x - (SQ3 / 2) * k, h.y - k + (1 - h.appear) * 0.5, SQ3 * k, 2 * k);
       c.globalAlpha = 1;
+      if (this.burnt === h.i) {
+        c.beginPath(); hexPath(c, h.x, h.y, 0.93);
+        c.fillStyle = 'rgba(70,10,0,0.66)'; c.fill();
+        c.strokeStyle = '#ff6a00'; c.lineWidth = 0.09; c.stroke();
+        c.save(); c.translate(h.x, h.y - 0.25); c.scale(0.01, 0.01);
+        c.font = '54px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff';
+        c.fillText('\u{1F30B}', 0, 0);
+        c.restore();
+      }
       if (!h.num || h.appear < 1) continue;
       const blocked = this.robber?.hex === h.i;
       const size = 0.3 * (1 + h.pop * 0.35);

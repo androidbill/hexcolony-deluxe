@@ -3,6 +3,7 @@
 // Units match board.js: a hex has a circumradius of 1.
 
 import * as THREE from '../vendor/three/three.module.min.js';
+import { look } from './content.js';
 
 export const TILE_TOP = 0.3;          // height of the walkable surface of a land tile
 const TAU = Math.PI * 2;
@@ -79,7 +80,7 @@ export const TERRAIN_LOOK = {
 function pine(r, x, z) {
   const g = new THREE.Group();
   const s = 0.75 + r() * 0.55;
-  const green = ['#006b00', '#008200', '#005a0a', '#009212'][Math.floor(r() * 4)];
+  const green = (look.theme.pines || ['#006b00', '#008200', '#005a0a', '#009212'])[Math.floor(r() * 4)];
   g.add(mesh(cyl(0.022, 0.03, 0.09, 5), mat('#6b3300'), 0, 0.045, 0));
   g.add(mesh(cone(0.125, 0.19), mat(green), 0, 0.17, 0));
   g.add(mesh(cone(0.1, 0.17), mat(green), 0, 0.25, 0));
@@ -300,7 +301,7 @@ function shade(hex, k) {
   return `#${c.getHexString()}`;
 }
 
-const outlineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.BackSide });
+export const outlineMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.BackSide });
 /** A pale rim around a piece, so it reads against any terrain, including its own colour. */
 function outlined(m, grow = 1.13) {
   const o = new THREE.Mesh(m.geometry, outlineMat);
@@ -360,6 +361,29 @@ export function road(color, length) {
 
 export function robber() {
   const g = new THREE.Group();
+  if (look.robber.id === 'dragon') {
+    const scale = mat('#c4001a', { roughness: 0.5 }), wing = mat('#ff7a00');
+    const body = mesh(ico(0.15, 1), scale, 0, 0.17, 0); body.scale.set(1, 1.1, 1.25); g.add(body);
+    g.add(mesh(ico(0.095, 1), scale, 0, 0.38, 0.12));
+    g.add(mesh(cone(0.05, 0.14, 5), scale, 0, 0.36, 0.24)).children.at(-1).rotation.x = Math.PI / 2;
+    for (const x of [-1, 1]) {
+      const w = mesh(cone(0.16, 0.3, 3), wing, x * 0.2, 0.33, -0.04); w.rotation.z = -x * 1.1; w.scale.z = 0.18; g.add(w);
+      g.add(mesh(cone(0.022, 0.09, 5), mat('#ffe27a'), x * 0.05, 0.49, 0.1));
+      g.add(mesh(ico(0.018), mat('#ffff33', { emissive: '#ffee00', emissiveIntensity: 2 }), x * 0.045, 0.41, 0.2));
+    }
+    return g;
+  }
+  if (look.robber.id === 'pirate') {
+    const coat = mat('#8b0a1e'), black = mat('#111119');
+    g.add(mesh(cyl(0.09, 0.16, 0.28, 9), coat, 0, 0.16, 0));
+    g.add(mesh(cyl(0.18, 0.18, 0.035, 12), black, 0, 0.018, 0));
+    g.add(mesh(ico(0.095, 1), mat('#e8a070'), 0, 0.38, 0));
+    g.add(mesh(cyl(0.17, 0.17, 0.025, 10), black, 0, 0.455, 0));
+    g.add(mesh(cyl(0.07, 0.11, 0.11, 8), black, 0, 0.52, 0));
+    g.add(mesh(box(0.045, 0.045, 0.02), mat('#ffffff'), 0, 0.52, 0.095));
+    g.add(mesh(box(0.05, 0.035, 0.015), black, -0.035, 0.395, 0.09));
+    return g;
+  }
   const cloak = mat('#232433', { roughness: 0.6 });
   g.add(mesh(cyl(0.085, 0.17, 0.32, 9), cloak, 0, 0.18, 0));
   g.add(mesh(cyl(0.2, 0.2, 0.035, 12), mat('#14151f'), 0, 0.018, 0));

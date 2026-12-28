@@ -299,7 +299,7 @@ export function newGame(seats, settings, rng = Math.random) {
     seats.forEach((pid, i) => { players[pid].goal = deck[i % deck.length]; });
   }
 
-  return {
+  const g0 = {
     events: !!settings.events,
     goals: !!settings.goals,
     eventAt: 0,
@@ -348,6 +348,47 @@ export function newGame(seats, settings, rng = Math.random) {
     seq: 0,
     log: [],
   };
+  // A quick game starts everyone with a few cards, so building begins at once.
+  const bank = g0.bank;
+  if (settings.twist) {
+    g0.twist = settings.twist;
+    if (settings.twist === 'drought') { bank.ore = Math.min(bank.ore, 8); bank.wheat = Math.min(bank.wheat, 9); }
+  }
+  if (settings.quick) {
+    for (const pid of g0.seats) {
+      for (const [r, n] of Object.entries(QUICK_START)) {
+        const take = Math.min(n, bank[r]);
+        g0.players[pid].res[r] += take;
+        bank[r] -= take;
+      }
+    }
+  }
+  return g0;
+}
+
+export const QUICK_START = { wood: 1, brick: 1, sheep: 1, wheat: 2, ore: 1 };
+
+/** Campaign twists, run as each turn starts. Chosen from the seed, so they replay the same. */
+function runTwist(g, events) {
+  const n = g.turn.num;
+  if (g.twist === 'volcano' && n % 5 === 0) {
+    const board = makeBoard(g.seed, g.mode, g.layout);
+    const tiles = board.tiles.filter((t) => t.num && t.i !== g.burnt);
+    g.burnt = tiles[Math.abs(Math.imul(g.seed + n, 2654435761)) % tiles.length].i;
+    note(g, events, { t: 'erupt', hex: g.burnt });
+  }
+  if (g.twist === 'pirates' && n % 7 === 0) {
+    const losses = {};
+    for (const pid of g.seats) {
+      const p = g.players[pid];
+      if (handSize(p) <= 5) continue;
+      const most = Object.keys(p.res).sort((a, b) => p.res[b] - p.res[a])[0];
+      p.res[most] -= 1;
+      g.bank[most] += 1;
+      losses[pid] = most;
+    }
+    if (Object.keys(losses).length) note(g, events, { t: 'pirates', losses });
+  }
 }
 
 /**
@@ -728,6 +769,7 @@ function produce(g, board, roll, events, bonus = false) {
   const claims = {}; // res -> { pid: amount }
   for (const hi of board.byNumber[roll] || []) {
     if (g.useRobber !== false && hi === g.robber) continue;
+    if (g.burnt === hi) continue;
     const tile = board.tiles[hi];
     if (!tile.res) continue;
     for (const v of HEXES[hi].corners) {
@@ -792,6 +834,7 @@ function startTurn(g, events) {
   g.trades = [];
   startClock(g, ROLL_SECONDS);
   note(g, events, { t: 'turn', p: pid });
+  if (g.twist) runTwist(g, events);
   // Longest Road/Largest Army can change hands on somebody ELSE's move — a settlement
   // cutting a road, a knight nobody expected — and land on a player who was already one
   // award away from the target without them doing anything at all. checkWin only ever

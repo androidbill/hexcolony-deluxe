@@ -6,6 +6,7 @@ import * as R from '../rules.js';
 import { makeBoard } from '../board.js';
 import { botMove, makeBots } from '../bot.js';
 import * as T from '../tutorial.js';
+import { makeRivals, CHAPTERS, SAYINGS } from './content.js';
 import { firebaseConfig } from '../firebase-config.js';
 
 export const SAVE_KEY = 'hexdeluxe_save';
@@ -13,6 +14,18 @@ const OFFER_MS = 20000;
 const PACE = { roll: 900, endTurn: 700, build: 1000, setupSettlement: 900, setupRoad: 700, moveRobber: 1200, discard: 600, replyTrade: 1100, offerTrade: 900, playDev: 1200, buyDev: 900 };
 
 export const boardOf = (g) => makeBoard(g.seed, g.mode, g.layout);
+
+/** A repeatable random source from any text: the daily island uses the date. */
+export function seeded(text) {
+  let a = 2166136261;
+  for (const ch of String(text)) a = Math.imul(a ^ ch.charCodeAt(0), 16777619);
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 export const newId = () => `p${Math.random().toString(36).slice(2, 10)}`;
 
 /** Which bot, if any, the game is waiting on. */
@@ -35,6 +48,7 @@ class Session {
     this.meId = null;
     this.onUpdate = () => {};
     this.onError = () => {};
+    this.onChat = () => {};
     this.busy = () => false;        // the screen is still animating: bots wait
     this.deadline = 0;              // turn clock, epoch ms; 0 = untimed
     this.clockKey = '';
@@ -113,22 +127,33 @@ export class LocalSession extends Session {
     this.meId = 'me';
     if (options.saved) {
       const s = options.saved;
-      this.game = s.game; this.roster = s.roster; this.options = s.options;
+      this.game = s.game; this.roster = s.roster; this.options = s.options; this.story = s.story;
       boardOf(this.game);
     } else {
       const color = options.color ?? 0;
       const tutorial = !!options.tutorial;
-      const bots = makeBots(tutorial ? 1 : options.bots, tutorial ? 'easy' : options.level, color, [options.name]);
+      const chapter = CHAPTERS[options.chapter];
+      const rng = options.daily ? seeded(options.daily) : Math.random;
+      let bots;
+      if (tutorial) bots = makeBots(1, 'easy', color, [options.name]).map((b) => ({ ...b, color: b.colorIdx }));
+      else if (chapter) bots = makeRivals(chapter.rivals.length, chapter.difficulty, color, { wanted: chapter.rivals });
+      else bots = makeRivals(options.daily ? 3 : options.bots, options.daily ? 'medium' : options.level, color, { rng });
       this.roster = { me: { name: options.name, color, bot: false } };
-      for (const b of bots) this.roster[b.id] = { name: b.name, color: b.colorIdx, bot: true, level: b.level };
+      for (const { id, ...b } of bots) this.roster[id] = b;
       const ids = ['me', ...bots.map((b) => b.id)];
       if (!tutorial) {
         // A random starting seat, keeping the table order around it.
-        const k = Math.floor(Math.random() * ids.length);
+        const k = Math.floor(rng() * ids.length);
         ids.push(...ids.splice(0, k));
       }
-      const settings = tutorial ? { ...T.TUTORIAL_SETTINGS, seed: T.TUTORIAL_SEED } : options.settings;
-      this.game = R.newGame(ids, settings);
+      const base = { layout: 'classic', boardMode: 'random', targetVP: 10, turnSeconds: 0, useRobber: true, discardLimit: 7 };
+      let settings = options.settings;
+      if (tutorial) settings = { ...T.TUTORIAL_SETTINGS, seed: T.TUTORIAL_SEED };
+      else if (chapter) settings = { ...base, ...chapter.settings };
+      else if (options.daily) settings = { ...base, seed: Math.floor(seeded(`island ${options.daily}`)() * 1e9) };
+      // Kept, so "Play again" can repeat a campaign chapter or the daily island too.
+      this.options = { ...options, settings };
+      this.game = R.newGame(ids, settings, rng);
     }
     this.coach = options.tutorial && !options.saved ? T.newRun() : null;
     this.stats = options.saved?.stats || { turns: 0 };
@@ -161,11 +186,15 @@ export class LocalSession extends Session {
     }
   }
 
+  say(code) { if (SAYINGS[code]) this.onChat(this.meId, SAYINGS[code]); }
+
   coachNext() { T.next(this.coach); this.changed(); }
   endCoach() { this.coach = null; this.changed(); }
 
   async apply(pid, move, { bot = false } = {}) {
     let rng = Math.random;
+    // Everyone gets the same dice on the same turn of the daily island.
+    if (this.options.daily) rng = seeded(`${this.options.daily}|${this.game.turn.num}|${move.type}`);
     if (this.coach && pid === this.meId) {
       const why = T.refusal(this.coach, move);
       if (why) return { ok: false, error: why };
@@ -209,7 +238,7 @@ export class LocalSession extends Session {
   save() {
     if (this.options.tutorial) return;
     if (this.game.phase === 'over') { localStorage.removeItem(SAVE_KEY); return; }
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ game: this.game, roster: this.roster, options: this.options, stats: this.stats }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ game: this.game, roster: this.roster, options: this.options, stats: this.stats, story: this.story }));
   }
 
   static saved() {
@@ -324,12 +353,15 @@ export class OnlineSession extends Session {
     if (!room || !room.players[this.meId]) { this.onGone(room ? 'You were removed from the room.' : 'The room has closed.'); return; }
     this.room = room;
     this.roster = room.players;
+    this.hear(room.chat || {});
     if (room.state === 'lobby' || !room.game) {
       this.game = null;
       clearTimeout(this.botTimer);
       this.onLobby(room);
       return;
     }
+    if (this.game && room.game === this.lastRaw) return;      // somebody only said something
+    this.lastRaw = room.game;
     const game = JSON.parse(room.game);
     // A snapshot older than what was already drawn optimistically is skipped.
     if (this.game && this.game.seed === game.seed && game.seq < this.game.seq && this.pending) return;
@@ -342,6 +374,24 @@ export class OnlineSession extends Session {
     this.trackClock();
     this.onUpdate(this.game);
     this.driveBots(900);
+  }
+
+  /** What others said arrives on the room; only new lines are passed on. */
+  hear(chat) {
+    const first = !this.heard;
+    this.heard ||= {};
+    for (const [pid, m] of Object.entries(chat)) {
+      if (this.heard[pid] === m.at) continue;
+      this.heard[pid] = m.at;
+      if (!first && pid !== this.meId && SAYINGS[m.c]) this.onChat(pid, SAYINGS[m.c]);
+    }
+  }
+
+  say(code) {
+    if (!SAYINGS[code] || Date.now() - (this.saidAt || 0) < 1500) return;
+    this.saidAt = Date.now();
+    this.onChat(this.meId, SAYINGS[code]);
+    this.edit((r) => ({ chat: { ...r.chat, [this.meId]: { c: code, at: this.saidAt } } }));
   }
 
   async apply(pid, move) {
@@ -374,7 +424,7 @@ export class OnlineSession extends Session {
   }
 
   async resync() {
-    try { const s = await this.fs.getDocFromServer(this.ref); this.game = null; this.receive(s); } catch { /* the listener will catch up */ }
+    try { const s = await this.fs.getDocFromServer(this.ref); this.game = null; this.lastRaw = null; this.receive(s); } catch { /* the listener will catch up */ }
   }
 
   tick() {
@@ -413,8 +463,10 @@ export class OnlineSession extends Session {
     return this.edit((r) => {
       if (Object.keys(r.players).length >= R.MAX_PLAYERS) return null;
       const color = freeColor(r.players);
-      const [bot] = makeBots(1, level, -1, Object.values(r.players).map((p) => p.name));
-      return { players: { ...r.players, [`bot_${newId()}`]: { name: bot.name, color, bot: true, level, joined: Date.now() } } };
+      const [bot] = makeRivals(1, level, -1, { avoidNames: Object.values(r.players).map((p) => p.name) });
+      if (!bot) return null;
+      const { id, ...rest } = bot;
+      return { players: { ...r.players, [`bot_${newId()}`]: { ...rest, color, joined: Date.now() } } };
     });
   }
   remove(pid) {

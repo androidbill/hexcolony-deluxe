@@ -940,7 +940,7 @@ async function shareApp() {
 function openAbout() {
   sheet('about', {
     title: 'About',
-    html: `<div class="about"><img src="icons/icon-192.png" alt=""><b>HexColony Deluxe</b>
+    html: `<div class="about"><img src="icons/deluxe-192.png" alt=""><b>HexColony Deluxe</b>
       <p class="muted">Version ${APP_VERSION}</p><p>Created by Bill Parsons</p></div>`,
   });
 }

@@ -311,7 +311,7 @@ export class Board3D {
       const v = VERTS[vi];
       const dx = px - out.x * 0.28 - v.x, dz = pz - out.y * 0.28 - v.y;
       const len = Math.hypot(dx, dz);
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(len, 0.045, 0.085), M.mat('#9a6a3c'));
+      const pier = new THREE.Mesh(new THREE.BoxGeometry(len, 0.045, 0.085), M.mat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.55 }));
       pier.position.set(v.x + dx / 2, 0.11, v.y + dz / 2);
       pier.rotation.y = -Math.atan2(dz, dx);
       pier.castShadow = true;

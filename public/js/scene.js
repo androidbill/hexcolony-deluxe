@@ -609,7 +609,7 @@ export class Board {
     for (const p of this.ports) {
       c.lineCap = 'round';
       for (const v of [p.a, p.b]) {
-        for (const [style, width] of [['#3b2410', 0.12], ['#b98a52', 0.07]]) {
+        for (const [style, width] of [['rgba(8,20,40,0.6)', 0.12], ['#ffffff', 0.08]]) {
           c.strokeStyle = style; c.lineWidth = width;
           c.beginPath(); c.moveTo(v.x, v.y); c.lineTo(p.x, p.y); c.stroke();
         }

@@ -17,7 +17,8 @@ import {
   toast, flourish, fly, confetti, prefs, syncMusic, startAudio, profile, level, recordGame,
 } from './ui.js';
 
-let view = null;
+let view = null;             // the board on screen: standard or 3D
+const views = {};
 let session = null;
 let lastSeq = 0;
 let busy = 0;                // animations in flight
@@ -42,6 +43,41 @@ function show(screen) {
     view.spinning = true;
     view.setInsets(screen === 'home' && innerWidth > 860 ? { left: 440 } : { top: innerHeight * 0.12 });
   } else view.spinning = false;
+}
+
+// ---------------------------------------------------------------- the two boards
+/** Show the standard or the 3D board. Each keeps its own canvas and is built on first use. */
+async function useView(kind) {
+  if (!views[kind]) {
+    try {
+      const made = kind === '3d'
+        ? new (await import('./scene3d.js')).Board3D($('#scene3d'))
+        : new Board($('#scene'));
+      made.onTap = tapBoard;
+      views[kind] = made;
+    } catch (e) {
+      if (kind !== '3d') throw e;
+      console.error(e);
+      toast('The 3D game can’t run on this device.', { kind: 'warn' });
+      return useView('standard');
+    }
+  }
+  view = views[kind];
+  $('#scene').hidden = kind !== 'standard';
+  $('#scene3d').hidden = kind !== '3d';
+  for (const [k, v] of Object.entries(views)) v.setPaused(k !== kind);
+  fitted = '';
+  for (const b of $$('#board-style [data-v]')) {
+    b.classList.toggle('on', b.dataset.v === kind);
+    b.setAttribute('aria-pressed', b.dataset.v === kind);
+  }
+}
+
+async function chooseBoard(kind) {
+  if (view && view === views[kind]) return;
+  prefs.board = kind;
+  await useView(kind);
+  if (document.body.dataset.screen !== 'game') { show(document.body.dataset.screen); attract(); }
 }
 
 /** The island drifting behind the menus. */
@@ -599,7 +635,6 @@ function tapBoard(hit) {
 }
 
 function wireGame() {
-  view.onTap = tapBoard;
   $('#confirm-yes').addEventListener('click', () => pending && commit(pending));
   $('#confirm-no').addEventListener('click', () => { pending = null; render(); });
   $('#main-action').addEventListener('click', (e) => {
@@ -794,7 +829,7 @@ function openHelp() {
       ${row('Development card', 'dev', 'Knights, bonuses and hidden points. 3 knights can take Largest Army (2 points).')}
       <p><b>Rolling 7:</b> anyone holding more than 7 cards discards half, then you move the robber and steal a card.</p>
       <p><b>Trading:</b> give the bank 4 of a kind for 1 of another, or 3 and 2 if you have built on a harbour. You can also offer deals to other players.</p>
-      <p class="muted small">Drag to move the island and pinch or scroll to zoom.</p>`,
+      <p class="muted small">Drag to move the island and pinch or scroll to zoom.${view === views['3d'] ? ' Twist with two fingers, or right-drag, to turn it.' : ''}</p>`,
   });
 }
 
@@ -942,8 +977,7 @@ function gameOver() {
 }
 
 // ================================================================ start
-function init() {
-  view = new Board($('#scene'));
+async function init() {
   $('#name').value = prefs.name;
   $('#name').addEventListener('input', () => { prefs.name = $('#name').value.trim(); });
   for (const n of $$('[data-ui]')) n.insertAdjacentHTML('afterbegin', UI[n.dataset.ui]);
@@ -968,6 +1002,11 @@ function init() {
 
   wireGame();
   wireLobby();
+  await useView(prefs.board);
+  $('#board-style').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-v]');
+    if (b) chooseBoard(b.dataset.v);
+  });
   startAudio();
   addEventListener('resize', () => { fitted = ''; if (session?.game) fitBoard(); else show(document.body.dataset.screen); });
 

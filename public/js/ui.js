@@ -125,6 +125,8 @@ export const prefs = {
   set music(v) { localStorage.setItem('hexdeluxe_music', v ? 'on' : 'off'); },
   get confirm() { return localStorage.getItem('hexdeluxe_confirm') !== 'off'; },
   set confirm(v) { localStorage.setItem('hexdeluxe_confirm', v ? 'on' : 'off'); },
+  get board() { return localStorage.getItem('hexdeluxe_board') === '3d' ? '3d' : 'standard'; },
+  set board(v) { localStorage.setItem('hexdeluxe_board', v); },
 };
 
 let theme = null;

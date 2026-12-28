@@ -251,9 +251,12 @@ export class Board {
     this.bindInput();
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
-    const loop = (now) => { this.frame(now); requestAnimationFrame(loop); };
+    this.paused = false;                  // set while the other board is showing
+    const loop = (now) => { if (!this.paused) this.frame(now); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
+
+  setPaused(on) { this.paused = on; }
 
   // ------------------------------------------------------------ the island
   async setBoard(board, game) {

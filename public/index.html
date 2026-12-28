@@ -12,11 +12,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<link rel="stylesheet" href="css/style.css?v=2026.12.26.02">
+<link rel="stylesheet" href="css/style.css?v=2026.12.27.01">
 </head>
 <body data-screen="home">
 
-<canvas id="scene" aria-label="The island"></canvas>
+<canvas id="scene" class="board" aria-label="The island"></canvas>
+<canvas id="scene3d" class="board" aria-label="The island in 3D" hidden></canvas>
 <div id="vignette"></div>
 
 <!-- ============================== HOME ============================== -->
@@ -34,6 +35,11 @@
     </div>
 
     <label class="namebox"><span>Your name</span><input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Captain"></label>
+
+    <div class="seg" id="board-style" role="group" aria-label="Game style">
+      <button type="button" data-v="standard"><b>Standard game</b><small>Painted flat board</small></button>
+      <button type="button" data-v="3d"><b>3D game</b><small>An island you can turn</small></button>
+    </div>
 
     <nav class="menu">
       <button class="btn primary big" id="btn-resume" hidden>Continue your game</button>
@@ -109,6 +115,6 @@
 
 <div id="toasts" aria-live="polite"></div>
 <noscript>HexColony needs JavaScript.</noscript>
-<script type="module" src="js/main.js?v=2026.12.26.02"></script>
+<script type="module" src="js/main.js?v=2026.12.27.01"></script>
 </body>
 </html>

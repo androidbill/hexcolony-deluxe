@@ -20,7 +20,10 @@ npm test         # rules, bots, trading, tutorial and events
 | file | what it is |
 |------|------------|
 | `public/rules.js`, `board.js`, `bot.js` | The rules engine, island geometry and opponents, carried over from the original. |
-| `public/js/scene.js` | The board on a 2D canvas: sea, tiles, pieces, dice, tap handling. |
+| `public/js/scene.js` | The standard board on a 2D canvas: sea, tiles, pieces, dice, tap handling. |
+| `public/js/scene3d.js` | The 3D board, offering the same methods as the standard one. |
+| `public/js/models.js` | Every 3D model, built from primitives. No model files. |
+| `public/vendor/three/` | three.js r170 (MIT). |
 | `public/js/session.js` | A game against bots on this device, or a Firestore room. |
 | `public/js/main.js`, `ui.js` | Menus and the game screen. |
 

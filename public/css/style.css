@@ -395,3 +395,10 @@ body:has(#coach:not([hidden])) #toasts { top: auto; bottom: 245px; }
 .prize small { color: var(--muted); font-size: 12px; }
 body.shake #scene, body.shake #scene3d, body.shake #dock, body.shake #hud-top { animation: shake .55s; }
 @keyframes shake { 0%, 100% { transform: none; } 15% { transform: translate(-7px, 3px); } 30% { transform: translate(6px, -4px); } 45% { transform: translate(-5px, -2px); } 60% { transform: translate(4px, 3px); } 80% { transform: translate(-2px, 0); } }
+
+/* the home screen's menu */
+#btn-appmenu { position: fixed; z-index: 2; top: calc(12px + var(--safe-t)); right: calc(12px + env(safe-area-inset-right, 0px)); }
+.about { text-align: center; display: grid; justify-items: center; gap: 4px; }
+.about img { width: 96px; height: 96px; border-radius: 22px; margin-bottom: 8px; }
+.about b { font-size: 1.25rem; }
+.about p { margin: 0; }

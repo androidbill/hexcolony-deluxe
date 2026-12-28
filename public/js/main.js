@@ -904,6 +904,47 @@ function openSettings() {
   wireSettings(s.body);
 }
 
+function openAppMenu() {
+  const s = sheet('appmenu', {
+    title: 'Menu',
+    html: `<button class="btn ghost big" data-do="refresh">Refresh</button>
+      <button class="btn ghost big" data-do="share">Share</button>
+      <button class="btn ghost big" data-do="about">About</button>`,
+  });
+  s.node.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-do]')?.dataset.do;
+    if (!act) return;
+    if (act === 'refresh') { refreshApp(); return; }
+    s.close();
+    if (act === 'share') shareApp();
+    else openAbout();
+  });
+}
+
+/** Ask the server for every file this page is using, then start again. */
+async function refreshApp(message = 'Refreshing…') {
+  toast(message);
+  const mine = performance.getEntriesByType('resource').map((r) => r.name).filter((u) => u.startsWith(location.origin));
+  await Promise.allSettled([location.href, ...mine].map((u) => fetch(u, { cache: 'reload' })));
+  location.reload();
+}
+
+async function shareApp() {
+  const url = location.origin + location.pathname;
+  try {
+    if (navigator.share) await navigator.share({ title: 'HexColony Deluxe', text: 'Come and play HexColony with me.', url });
+    else { await navigator.clipboard.writeText(url); toast('Link copied.'); }
+  } catch { /* the share menu was closed */ }
+}
+
+function openAbout() {
+  sheet('about', {
+    title: 'About',
+    html: `<div class="about"><img src="icons/icon-192.png" alt=""><b>HexColony Deluxe</b>
+      <p class="muted">Version ${APP_VERSION}</p><p>Created by Bill Parsons</p></div>`,
+  });
+}
+
 function openMenu() {
   const local = session.kind === 'local';
   if (local) session.setPaused(true);
@@ -1013,6 +1054,7 @@ async function init() {
   $('#btn-learn').addEventListener('click', () => startSession(new LocalSession({ tutorial: true, name: playerName(), color: prefs.color })));
   $('#btn-howto').addEventListener('click', openHelp);
   $('#btn-settings').addEventListener('click', openSettings);
+  $('#btn-appmenu').addEventListener('click', openAppMenu);
   $('#btn-trophies').addEventListener('click', openTrophies);
   $('#btn-resume').addEventListener('click', () => {
     const saved = LocalSession.saved();
@@ -1046,21 +1088,37 @@ async function init() {
   setTimeout(() => document.body.classList.add('ready'), 120);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`);
+  // Look for a newer build now, every minute, and whenever the app comes back to the front.
   updateIfStale();
+  setInterval(updateIfStale, 60_000);
   addEventListener('visibilitychange', () => { if (!document.hidden) updateIfStale(); });
+  resumeAfterUpdate();
 }
 
-/** A phone can keep the app open for days, so look for a newer build and load it from the menu. */
+/** Load a newer build if there is one. A game in progress is picked up again afterwards. */
 async function updateIfStale() {
   try {
     const text = await (await fetch('version.js', { cache: 'no-store' })).text();
     const live = text.match(/APP_VERSION = '([^']+)'/)?.[1];
-    // Only from the home screen, and only once per build, so it can never interrupt or loop.
-    if (!live || live === APP_VERSION || document.body.dataset.screen !== 'home') return;
-    if (sessionStorage.getItem('hexdeluxe_updated') === live) return;
-    sessionStorage.setItem('hexdeluxe_updated', live);
-    location.reload();
+    if (!live || live === APP_VERSION || document.hidden) return;
+    // Wait for the next check rather than pull a panel away, lose what is being typed,
+    // or drop the tutorial's place (it is not saved).
+    if (session?.coach || $('[data-sheet]') || document.activeElement?.matches('input')) return;
+    // If a build does not take (a slow mirror), try again later instead of looping.
+    const last = JSON.parse(sessionStorage.getItem('hexdeluxe_updated') || 'null');
+    if (last?.v === live && Date.now() - last.at < 5 * 60_000) return;
+    sessionStorage.setItem('hexdeluxe_updated', JSON.stringify({ v: live, at: Date.now() }));
+    if (session) sessionStorage.setItem('hexdeluxe_resume', session.kind);
+    await refreshApp('Updating to the new version…');
   } catch { /* offline */ }
+}
+
+function resumeAfterUpdate() {
+  const kind = sessionStorage.getItem('hexdeluxe_resume');
+  if (!kind) return;
+  sessionStorage.removeItem('hexdeluxe_resume');
+  const button = $(kind === 'local' ? '#btn-resume' : '#btn-rejoin');
+  if (!button.hidden) button.click();
 }
 
 init();

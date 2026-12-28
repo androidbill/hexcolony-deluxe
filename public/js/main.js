@@ -1046,6 +1046,21 @@ async function init() {
   setTimeout(() => document.body.classList.add('ready'), 120);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`);
+  updateIfStale();
+  addEventListener('visibilitychange', () => { if (!document.hidden) updateIfStale(); });
+}
+
+/** A phone can keep the app open for days, so look for a newer build and load it from the menu. */
+async function updateIfStale() {
+  try {
+    const text = await (await fetch('version.js', { cache: 'no-store' })).text();
+    const live = text.match(/APP_VERSION = '([^']+)'/)?.[1];
+    // Only from the home screen, and only once per build, so it can never interrupt or loop.
+    if (!live || live === APP_VERSION || document.body.dataset.screen !== 'home') return;
+    if (sessionStorage.getItem('hexdeluxe_updated') === live) return;
+    sessionStorage.setItem('hexdeluxe_updated', live);
+    location.reload();
+  } catch { /* offline */ }
 }
 
 init();

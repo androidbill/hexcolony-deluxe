@@ -9,6 +9,7 @@ import { RES_ICON, RES_COLOR } from './icons.js';
 
 const Y = M.TILE_TOP;
 const TAU = Math.PI * 2;
+const TOKEN_LIFT = 0.09;
 const PITCH = 0.92;                  // camera elevation, radians from the horizon
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeOut = (t) => 1 - (1 - t) ** 3;
@@ -155,9 +156,9 @@ export class Board3D {
     scene.background = new THREE.Color('#00286e');
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.5, 300);
-    scene.add(new THREE.HemisphereLight('#ffffff', '#6f6f6f', 1.4));
-    const sun = this.sun = new THREE.DirectionalLight('#fffaf0', 2.2);
-    sun.position.set(-7, 11, 5);
+    scene.add(new THREE.HemisphereLight('#ffffff', '#4e5268', 1.12));
+    const sun = this.sun = new THREE.DirectionalLight('#fff4e0', 2.7);
+    sun.position.set(-7, 8.5, 4.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0004;
@@ -274,7 +275,9 @@ export class Board3D {
       beach.position.y = 0.035;
       const soil = new THREE.Mesh(tileGeo, M.mat(look.side));
       soil.position.y = (Y - 0.06) / 2;
-      const lip = new THREE.Mesh(lipGeo, M.mat(look.top, { roughness: 0.95 }));
+      const rimSide = M.mat(look.top, { roughness: 0.95 });
+      const ground = new THREE.MeshStandardMaterial({ map: M.groundTexture(terrain, look.top), roughness: 0.95 });
+      const lip = new THREE.Mesh(lipGeo, [rimSide, ground, rimSide]);
       lip.position.y = Y - 0.03;
       for (const m of [beach, soil, lip]) { m.receiveShadow = true; m.castShadow = true; cell.add(m); }
 
@@ -285,13 +288,13 @@ export class Board3D {
 
       if (t.num && terrain !== 'unknown') {
         const disc = new THREE.Group();
-        const rimMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.09, 40), M.mat('#b9945a', { flatShading: false }));
+        const rimMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.37, 0.15, 40), M.mat('#b9945a', { flatShading: false }));
         rimMesh.castShadow = true;
         const face = new THREE.Mesh(new THREE.CircleGeometry(0.34, 40), new THREE.MeshBasicMaterial({ map: tokenTexture(t.num), toneMapped: false }));
         face.rotation.x = -Math.PI / 2;
-        face.position.y = 0.047;
+        face.position.y = 0.077;
         disc.add(rimMesh, face);
-        disc.position.y = Y + 0.06;
+        disc.position.y = Y + TOKEN_LIFT;
         cell.add(disc);
         this.numberDiscs.set(t.i, { disc, face });
       }
@@ -468,7 +471,7 @@ export class Board3D {
         ring.material.opacity = Math.abs(Math.sin(k * Math.PI * 3)) * (1 - k * 0.5);
         if (n) {
           const up = Math.sin(Math.min(1, k * 2) * Math.PI);
-          n.disc.position.y = Y + 0.06 + up * 0.35;
+          n.disc.position.y = Y + TOKEN_LIFT + up * 0.35;
           n.disc.scale.setScalar(1 + up * 0.3);
         }
       }, () => { this.fx.remove(ring); ring.geometry.dispose(); ring.material.dispose(); });
@@ -784,6 +787,7 @@ export class Board3D {
       if (k >= 1) { this.tweens.splice(i--, 1); w.done?.(); }
     }
     this.water.material.uniforms.uTime.value = t;
+    M.wind.value = t;
     for (const o of this.animated) {
       const u = o.userData;
       if (u.spin) u.spin.obj.rotation[u.spin.axis] = t * u.spin.speed;
@@ -817,6 +821,8 @@ export class Board3D {
     group.traverse((o) => {
       if (o === group) return;
       if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+      if (o.isInstancedMesh) o.dispose();
+      if (Array.isArray(o.material)) o.material[1].dispose();   // a tile's ground
       if (o.isSprite || o.material?.isMeshBasicMaterial) {
         if (o.material.map) { o.material.map.dispose(); o.material.dispose(); }
       }

@@ -580,15 +580,28 @@ function renderOffers() {
         <div class="row">${replies}<button class="btn small ghost" data-cancel="${t.id}">Withdraw</button></div></div>`;
     }
     if (t.replies[session.meId] || !me()) return '';
-    const can = Object.entries(t.want).every(([r, n]) => me().res[r] >= n);
+    // An offer you cannot pay for leaves you nothing to decide, so it is answered for you.
+    if (!Object.entries(t.want).every(([r, n]) => me().res[r] >= n)) { declineForMe(t); return ''; }
     return `<div class="offer incoming"><div class="deal">${tag(t.from)} offers ${resChips(t.give)} for your ${resChips(t.want)}<em data-left="${t.id}">${secs}s</em></div>
       <div class="row"><button class="btn small ghost" data-reply="${t.id}" data-yes="">Decline</button>
-      <button class="btn small primary" data-reply="${t.id}" data-yes="1" ${can ? '' : 'disabled'}>${can ? 'Accept' : 'You can’t cover it'}</button></div></div>`;
+      <button class="btn small primary" data-reply="${t.id}" data-yes="1">Accept</button></div></div>`;
   }).join('');
   if (box.dataset.html !== html.replace(/<em[^>]*>\d+s<\/em>/g, '')) {
     box.dataset.html = html.replace(/<em[^>]*>\d+s<\/em>/g, '');
     box.innerHTML = html;
   }
+}
+
+/** Say no on the player's behalf, once, and tell them what was on offer. */
+function declineForMe(t) {
+  const s = session;
+  const key = `${s.game.seed}:${t.id}`;
+  s.declined ||= new Set();
+  if (s.declined.has(key)) return;
+  s.declined.add(key);
+  toast(`${esc(nameOf(t.from))} offered ${resChips(t.give)} for ${resChips(t.want)}. You can’t cover it.`, { ms: 3000 });
+  // Not from inside the draw that found it.
+  queueMicrotask(() => s.send({ type: 'replyTrade', id: t.id, yes: false }));
 }
 
 function renderCoach() {

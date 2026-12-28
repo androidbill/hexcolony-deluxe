@@ -21,6 +21,18 @@ export function initFeatures(handles) {
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
 
+/** The settings screen, filled in with a mode's usual values. */
+function choose({ title, note, usual, start }) {
+  const values = { ...usual };
+  app.setup({
+    id: 'setup', title, note, values,
+    go: (settings) => app.start(start({
+      settings, bots: values.bots, level: values.level,
+      changed: Object.keys(usual).some((k) => usual[k] !== values[k]),
+    })),
+  });
+}
+
 // ---------------------------------------------------------------- daily island
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
@@ -41,17 +53,22 @@ function openDaily() {
     html: `<p class="muted">The same island, rivals and dice for everyone today. Your first finish is the one that counts.</p>
       <div class="stats3"><div><b>${streakNow()}</b><small>day streak</small></div><div><b>${d.best}</b><small>best score</small></div><div><b>${done ? done.score : '–'}</b><small>today</small></div></div>
       ${done ? '<button class="btn ghost big" data-share>Share today’s result</button>' : ''}
-      <button class="btn primary big" data-go>${done ? 'Play again for practice' : 'Play today’s island'}</button>`,
+      <button class="btn primary big" data-go>${LocalSession.saved()?.options.daily === key ? 'Continue today’s island' : done ? 'Play again for practice' : 'Play today’s island'}</button>`,
   });
   $('[data-share]', s.node)?.addEventListener('click', () => share(shareText(key, done)));
   $('[data-go]', s.node).addEventListener('click', () => {
     s.close();
     const saved = LocalSession.saved();
-    app.start(saved?.options.daily === key ? new LocalSession({ saved }) : new LocalSession({ daily: key, name: app.name(), color: app.color() }));
+    if (saved?.options.daily === key) { app.start(new LocalSession({ saved })); return; }
+    choose({
+      title: 'Today’s island', note: '<p class="muted">Set as everyone gets it. Change anything and your shared result will say so.</p>',
+      usual: { bots: 3, level: 'medium', layout: 'classic', targetVP: 10, turnSeconds: 0, fog: false, events: false, goals: false, useRobber: true, quick: false },
+      start: (custom) => new LocalSession({ daily: key, name: app.name(), color: app.color(), custom }),
+    });
   });
 }
 
-const shareText = (key, r) => `HexColony daily island ${key}\n${r.won ? '🏆' : '🏝️'} ${r.score} points · ${r.vp} VP in ${r.turns} turns\n${'⬢'.repeat(Math.min(12, r.vp))}\n🔥 ${daily().streak} day streak`;
+const shareText = (key, r) => `HexColony daily island ${key}\n${r.won ? '🏆' : '🏝️'} ${r.score} points · ${r.vp} VP in ${r.turns} turns\n${'⬢'.repeat(Math.min(12, r.vp))}\n${r.custom ? '⚙️ Custom settings\n' : ''}🔥 ${daily().streak} day streak`;
 
 async function share(text) {
   const full = `${text}\n${location.origin}${location.pathname}`;
@@ -79,7 +96,15 @@ function openCampaign() {
     const b = e.target.closest('[data-chapter]');
     if (!b || b.disabled) return;
     s.close();
-    app.start(new LocalSession({ chapter: Number(b.dataset.chapter), name: app.name(), color: app.color() }));
+    const i = Number(b.dataset.chapter), c = CHAPTERS[i];
+    choose({
+      title: `${i + 1}. ${c.name}`, note: `<p class="muted">${c.story}</p>`,
+      usual: {
+        bots: c.rivals.length, level: c.difficulty, layout: 'classic', targetVP: 10, turnSeconds: 0, fog: false, events: false, goals: false,
+        useRobber: true, quick: false, ...Object.fromEntries(Object.entries(c.settings).filter(([k]) => k !== 'twist')),
+      },
+      start: (custom) => new LocalSession({ chapter: i, name: app.name(), color: app.color(), custom }),
+    });
   });
 }
 
@@ -267,7 +292,7 @@ export function settle(game) {
       d.streak = d.last === yesterday() ? d.streak + 1 : d.last === o.daily ? d.streak : 1;
       d.last = o.daily;
       d.best = Math.max(d.best, score);
-      d.days[o.daily] = { score, vp, turns, won };
+      d.days[o.daily] = { score, vp, turns, won, custom: !!o.custom?.changed };
       write('hexdeluxe_daily', d);
       html = `<div class="career"><div class="row between"><b>Daily island</b><b class="gold">${score} points</b></div><p>🔥 ${d.streak} day streak · best ${d.best}</p></div>`;
     } else html = `<div class="career"><p>Practice run: ${score} points. Today’s counted score is ${d.days[o.daily].score}.</p></div>`;

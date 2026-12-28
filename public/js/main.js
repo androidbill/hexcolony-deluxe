@@ -146,7 +146,7 @@ const toggle = (key, label, sub, value) => `<button type="button" class="toggle$
 
 const gameOptions = (s) => `
   <label class="field">Island</label>${seg('layout', LAYOUTS, s.layout)}
-  <label class="field">Points to win</label>${seg('targetVP', [[7, '7', 'quick'], [10, '10', 'classic'], [12, '12', 'long'], [15, '15', 'epic']], s.targetVP)}
+  <label class="field">Points to win</label>${seg('targetVP', [...new Set([7, 10, 12, 15, s.targetVP])].sort((a, b) => a - b).map((n) => [n, String(n), { 7: 'quick', 10: 'classic', 12: 'long', 15: 'epic' }[n] || 'chapter']), s.targetVP)}
   <label class="field">Turn timer</label>${seg('turnSeconds', [[0, 'Off'], [30, '30s'], [45, '45s'], [60, '60s']], s.turnSeconds)}
   <div class="toggles">
     ${toggle('quick', 'Quick game', 'Head start, first to 7', s.quick)}
@@ -179,27 +179,40 @@ const swatches = (selected, taken = new Set()) => `<div class="swatches">${R.PLA
 
 const playerName = () => $('#name').value.trim() || 'Captain';
 
-function openSolo() {
-  const s = sheet('solo', {
-    title: 'Play against the computer', wide: true,
-    html: `<label class="field">Your colour</label>${swatches(prefs.color)}
-      <label class="field">Opponents</label>${seg('bots', [1, 2, 3, 4, 5].map((n) => [n, String(n)]), setup.bots)}
-      <label class="field">Difficulty</label>${seg('level', Object.entries(LEVELS).map(([k, v]) => [k, v.label]), setup.level)}
-      <p class="muted small" id="level-blurb">${esc(LEVELS[setup.level].blurb)}</p>
-      ${gameOptions(setup)}
+/**
+ * The settings screen for a game against the computer. `values` is edited in place;
+ * `go` gets the finished engine settings.
+ */
+function openSetup({ id, title, note = '', values, go }) {
+  const s = sheet(id, {
+    title, wide: true,
+    html: `${note}<label class="field">Your colour</label>${swatches(prefs.color)}
+      <label class="field">Opponents</label>${seg('bots', [1, 2, 3, 4, 5].map((n) => [n, String(n)]), values.bots)}
+      <label class="field">Difficulty</label>${seg('level', Object.entries(LEVELS).map(([k, v]) => [k, v.label]), values.level)}
+      <p class="muted small" id="level-blurb">${esc(LEVELS[values.level].blurb)}</p>
+      ${gameOptions(values)}
       <button class="btn primary big sticky" data-go>Set sail</button>`,
   });
-  wireOptions(s.body, setup, () => { $('#level-blurb', s.body).textContent = LEVELS[setup.level].blurb; });
+  wireOptions(s.body, values, () => { $('#level-blurb', s.body).textContent = LEVELS[values.level].blurb; });
   s.body.addEventListener('click', (e) => {
     const sw = e.target.closest('.swatch');
     if (sw) { prefs.color = Number(sw.dataset.color); for (const x of $$('.swatch', s.body)) x.classList.toggle('on', x === sw); }
     if (e.target.closest('[data-go]')) {
-      localStorage.setItem('hexdeluxe_setup', JSON.stringify(setup));
-      const settings = settingsFrom(setup);
-      if (setup.bots > 3 && settings.layout === 'classic') { settings.layout = 'expansion'; toast('Using the large island for 5 or more players.'); }
+      const settings = settingsFrom(values);
+      if (values.bots > 3 && settings.layout === 'classic') { settings.layout = 'expansion'; toast('Using the large island for 5 or more players.'); }
       s.close();
-      startSession(new LocalSession({ name: playerName(), color: prefs.color, bots: setup.bots, level: setup.level, settings }));
+      go(settings);
     }
+  });
+}
+
+function openSolo() {
+  openSetup({
+    id: 'solo', title: 'Play against the computer', values: setup,
+    go: (settings) => {
+      localStorage.setItem('hexdeluxe_setup', JSON.stringify(setup));
+      startSession(new LocalSession({ name: playerName(), color: prefs.color, bots: setup.bots, level: setup.level, settings }));
+    },
   });
 }
 
@@ -1071,7 +1084,7 @@ async function init() {
   wireGame();
   wireLobby();
   initFeatures({
-    session: () => session, view: () => view, start: startSession, name: playerName, color: () => prefs.color,
+    session: () => session, view: () => view, start: startSession, setup: openSetup, name: playerName, color: () => prefs.color,
     colorHex, nameOf, restyle: () => { for (const v of Object.values(views)) v.restyle(); attract(); },
   });
   await useView(prefs.board);

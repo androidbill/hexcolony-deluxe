@@ -136,8 +136,9 @@ export class LocalSession extends Session {
       const rng = options.daily ? seeded(options.daily) : Math.random;
       let bots;
       if (tutorial) bots = makeBots(1, 'easy', color, [options.name]).map((b) => ({ ...b, color: b.colorIdx }));
-      else if (chapter) bots = makeRivals(chapter.rivals.length, chapter.difficulty, color, { wanted: chapter.rivals });
-      else bots = makeRivals(options.daily ? 3 : options.bots, options.daily ? 'medium' : options.level, color, { rng });
+      else if (chapter) bots = makeRivals(options.custom?.bots ?? chapter.rivals.length, options.custom?.level ?? chapter.difficulty, color, { wanted: chapter.rivals });
+      else if (options.daily) bots = makeRivals(options.custom?.bots ?? 3, options.custom?.level ?? 'medium', color, { rng });
+      else bots = makeRivals(options.bots, options.level, color, { rng });
       this.roster = { me: { name: options.name, color, bot: false } };
       for (const { id, ...b } of bots) this.roster[id] = b;
       const ids = ['me', ...bots.map((b) => b.id)];
@@ -149,8 +150,8 @@ export class LocalSession extends Session {
       const base = { layout: 'classic', boardMode: 'random', targetVP: 10, turnSeconds: 0, useRobber: true, discardLimit: 7 };
       let settings = options.settings;
       if (tutorial) settings = { ...T.TUTORIAL_SETTINGS, seed: T.TUTORIAL_SEED };
-      else if (chapter) settings = { ...base, ...chapter.settings };
-      else if (options.daily) settings = { ...base, seed: Math.floor(seeded(`island ${options.daily}`)() * 1e9) };
+      else if (chapter) settings = { ...base, ...chapter.settings, ...options.custom?.settings };
+      else if (options.daily) settings = { ...base, ...options.custom?.settings, seed: Math.floor(seeded(`island ${options.daily}`)() * 1e9) };
       // Kept, so "Play again" can repeat a campaign chapter or the daily island too.
       this.options = { ...options, settings };
       this.game = R.newGame(ids, settings, rng);

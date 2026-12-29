@@ -407,3 +407,31 @@ body.shake #scene, body.shake #scene3d, body.shake #dock, body.shake #hud-top { 
 #version-tag { position: fixed; z-index: 50; left: 0; right: 0; top: var(--safe-t); text-align: center; font-size: 10px; line-height: 13px; letter-spacing: .04em; color: #fff; opacity: .65; text-shadow: 0 1px 2px #000; pointer-events: none; }
 #hud-top { padding-top: calc(14px + var(--safe-t)); }
 .lobby { margin-top: calc(16px + var(--safe-t)); }
+
+/* every development card at a size a finger can hit */
+.devpick { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; padding: 8px 0; }
+.devpick > button { display: grid; justify-items: center; gap: 6px; width: 92px; color: var(--ink); font-weight: 700; }
+.devpick .card { display: block; width: 76px; height: 104px; transform: none; }
+
+/* a phone on its side: the panels move to the edges so the island keeps the middle */
+@media (orientation: landscape) and (max-height: 500px) {
+  #hud-top { right: auto; width: calc(184px + env(safe-area-inset-left, 0px)); padding-left: calc(6px + env(safe-area-inset-left, 0px)); align-items: stretch; gap: 4px; }
+  #players { display: flex; flex-direction: column; flex-wrap: nowrap; gap: 4px; }
+  #players > .player:nth-child(n) { width: auto; justify-self: auto; }
+  .player { flex: none; max-width: none; padding: 2px 6px 2px 4px; }
+  .status { max-width: 100%; justify-content: center; padding: 4px 8px; border-radius: 14px; font-size: 12px; }
+  .substatus { flex-wrap: wrap; justify-content: center; }
+  #dock { left: auto; top: 0; width: calc(316px + env(safe-area-inset-right, 0px)); padding-right: env(safe-area-inset-right, 0px); justify-content: flex-end; gap: 4px; }
+  #tray { width: 100%; padding: 8px 6px calc(6px + var(--safe-b)); border-radius: 18px 0 0 0; }
+  #hand { flex-wrap: wrap; min-height: 0; gap: 8px 10px; margin-bottom: 6px; }
+  .card, .card.res, .card.dev, #hand:has(.dev) .card.res { width: 48px; height: 54px; }
+  .dev-row { border-left: 0; padding-left: 0; overflow: visible; }
+  #actions { flex-direction: column; gap: 6px; }
+  .turn { flex-direction: row; }
+  .turn .btn { min-height: 40px; flex: 1; }
+  .turn #main-action { flex: 2; }
+  #offers { width: 100%; max-height: 34vh; }
+  #coach { width: 100%; max-height: 30vh; overflow-y: auto; }
+  #toasts { top: auto; bottom: 12px; right: 316px; }
+  .devpick .card { width: 76px; height: 104px; }
+}

@@ -633,13 +633,21 @@ function renderCoach() {
 let fitted = '';
 /** Tell the camera how much of the screen the panels cover, so the island sits clear. */
 function fitBoard() {
-  const top = $('#hud-top').getBoundingClientRect().bottom + 34;
-  const wide = innerWidth > 1100;
-  const bottom = innerHeight - $('#tray').getBoundingClientRect().top + (wide ? 0 : 44);
-  const key = `${Math.round(top / 24)}|${Math.round(bottom / 24)}|${wide}`;
+  let insets;
+  if (matchMedia('(orientation: landscape) and (max-height: 500px)').matches) {
+    // A phone on its side: players down the left, controls down the right, island between.
+    insets = { left: $('#hud-top').getBoundingClientRect().right + 6, right: innerWidth - $('#tray').getBoundingClientRect().left + 6, top: 18, bottom: 6 };
+  } else {
+    const wide = innerWidth > 1100;
+    insets = {
+      top: $('#hud-top').getBoundingClientRect().bottom + 34,
+      bottom: innerHeight - $('#tray').getBoundingClientRect().top + (wide ? 0 : 44),
+    };
+  }
+  const key = Object.entries(insets).map(([k, v]) => k + Math.round(v / 24)).join('|') + (innerWidth > 1100);
   if (key === fitted) return;
   fitted = key;
-  view.setInsets({ top, bottom });
+  view.setInsets(insets);
 }
 
 // ---------------------------------------------------------------- moves
@@ -696,7 +704,11 @@ function wireGame() {
   $('#btn-trade').addEventListener('click', openTrade);
   $('#hand').addEventListener('click', (e) => {
     const d = e.target.closest('[data-dev]');
-    if (d) openDev(d.dataset.dev);
+    if (!d) return;
+    // Fanned cards leave only a sliver of each to touch, so show them all at full size.
+    const [a, b] = $$('#hand [data-dev]');
+    if (b && b.getBoundingClientRect().left < a.getBoundingClientRect().right - 4) openDevCards();
+    else openDev(d.dataset.dev);
   });
   $('#offers').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -802,6 +814,19 @@ function openSteal() {
   s.body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-from]');
     if (b) send({ type: session.game.phase === 'take' ? 'takeCard' : 'steal', from: b.dataset.from });
+  });
+}
+
+function openDevCards() {
+  const s = sheet('devcards', {
+    title: 'Your development cards',
+    html: `<div class="devpick">${$$('#hand [data-dev]').map((c) => `<button data-kind="${c.dataset.dev}">${c.outerHTML.replace(/^<button/, '<span').replace(/<\/button>$/, '</span>').replace('data-dev', 'data-shown')}<small>${R.DEV_INFO[c.dataset.dev].name}</small></button>`).join('')}</div>`,
+  });
+  s.body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-kind]');
+    if (!b) return;
+    s.close();
+    openDev(b.dataset.kind);
   });
 }
 

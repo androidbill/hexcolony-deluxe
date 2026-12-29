@@ -223,13 +223,13 @@ function openFriends() {
     html: `<p class="muted">One of you hosts and reads out the code. Everyone else joins on their own phone. No accounts.</p>
       <button class="btn primary big" data-host>Host a game</button>
       <div class="split">or join one</div>
-      <form class="join"><input id="join-code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code"><button class="btn primary">Join</button></form>`,
+      <form class="join"><input id="join-code" maxlength="5" placeholder="WORD" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code"><button class="btn primary">Join</button></form>`,
   });
   $('[data-host]', s.node).addEventListener('click', (e) => online(e.target, () => OnlineSession.create(playerName(), prefs.color, settingsFrom(setup)), s));
   $('form', s.node).addEventListener('submit', (e) => {
     e.preventDefault();
     const code = $('#join-code', s.node).value.trim().toUpperCase();
-    if (code.length !== 4) { toast('Room codes are four letters.', { kind: 'warn' }); return; }
+    if (code.length !== 5) { toast('Room codes are five-letter words.', { kind: 'warn' }); return; }
     online($('form button', s.node), () => OnlineSession.join(code, playerName(), prefs.color), s);
   });
 }
@@ -1097,7 +1097,7 @@ async function init() {
 
   goHome();
   const invite = new URLSearchParams(location.search).get('room');
-  if (invite) { openFriends(); $('#join-code').value = invite.toUpperCase().slice(0, 4); }
+  if (invite) { openFriends(); $('#join-code').value = invite.toUpperCase().slice(0, 5); }
   setTimeout(() => document.body.classList.add('ready'), 120);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register(`sw.js?v=${APP_VERSION}`);

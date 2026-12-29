@@ -2,6 +2,7 @@
 //   game, roster, meId, send(move), destroy(), and the callbacks onUpdate / onError.
 // LocalSession runs on this device against bots; OnlineSession mirrors a Firestore room.
 
+import { ROOM_WORDS } from './words.js';
 import * as R from '../rules.js';
 import { makeBoard } from '../board.js';
 import { botMove, makeBots } from '../bot.js';
@@ -265,8 +266,7 @@ function firebase() {
 // Deluxe rooms share the original game's database, so they live under ids the original
 // never asks for. The security rules already allow ids that start with "D".
 const roomId = (code) => `DX-${code}`;
-const LETTERS = 'BCDFGHJKLMNPRSTVWXZ';
-const randomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.floor(Math.random() * LETTERS.length)]).join('');
+const randomCode = () => ROOM_WORDS[Math.floor(Math.random() * ROOM_WORDS.length)];
 const RANDOM_MOVES = new Set(['roll', 'steal', 'takeCard', 'moveRobber', 'buyDev', 'playDev', 'timeout', 'discard']);
 
 export function myOnlineId() {

@@ -1060,6 +1060,7 @@ function gameOver() {
 async function init() {
   $('#name').value = prefs.name;
   $('#name').addEventListener('input', () => { prefs.name = $('#name').value.trim(); });
+  $('#version-tag').textContent = `v${APP_VERSION}`;
   for (const n of $$('[data-ui]')) n.insertAdjacentHTML('afterbegin', UI[n.dataset.ui]);
 
   $('#btn-solo').addEventListener('click', openSolo);
